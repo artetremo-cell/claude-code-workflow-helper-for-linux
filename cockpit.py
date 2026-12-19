@@ -7,6 +7,7 @@ import re
 import shlex
 import shutil
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -24,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import konten  # noqa: E402
 import sitzungen  # noqa: E402
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 HOME = os.path.expanduser("~")
 CLAUDE = os.environ.get("COCKPIT_CLAUDE") or os.path.join(HOME, ".local/bin/claude")
 if not os.path.exists(CLAUDE):
@@ -50,8 +51,18 @@ Alle Befehle zeigt es mit --help; ruf das einmal auf, bevor du es zum ersten Mal
   Session mit 'neu' und gibst den Auftrag vollständig und möglichst wörtlich weiter. Sie erscheint von selbst auf dem
   Handy unter ihrem Namen. Gib ihr einen kurzen, klaren Namen.
 - Kleine Fragen beantwortest du direkt.
-- Schließe oder unterbrich Sessions nur, wenn der Nutzer es sagt. Starte das Cockpit selbst nie neu und beende es nie.
+- Schließe oder unterbrich Sessions nur, wenn der Nutzer es sagt.
+- Neustart des Cockpits: nur mit 'neustart' und nur, wenn der Nutzer ihn will. Kommt eine Warnung zurück, gib sie
+  weiter und frag nach; '--trotzdem' erst, wenn er danach zugestimmt hat oder die Warnung von vornherein egal war.
+  Sag ihm, dass danach eine neue Session „Zentrale“ in der App erscheint und diese hier endet. Beende das Cockpit nie
+  auf anderem Weg.
 - Antworte kurz und gut lesbar fürs Handy, in der Sprache des Nutzers, ohne breite Tabellen."""
+# Neustart vom Handy: wartet außerhalb des Cockpits, bis die Pause um und das alte zu ist.
+# Hängt es (z. B. in einem offenen Dialog), wird es nach weiteren 30 s abgeschossen.
+NEUSTART_PAUSE = int(os.environ.get("COCKPIT_PAUSE", 60))
+NEUSTART = """sleep "$1"; n=0
+while kill -0 "$2" 2>/dev/null && [ $n -lt 30 ]; do sleep 1; n=$((n+1)); done
+kill -9 "$2" 2>/dev/null; shift 2; exec "$@\""""
 # Hier abgelegte *.json (Liste von Makros/Ketten) übernimmt das Cockpit von selbst
 NEUE_MAKROS = os.path.join(konten.BASIS, "makros-neu")
 SPAETER = os.path.join(konten.BASIS, "spaeter")   # Kopien der gemerkten Sessions
@@ -467,6 +478,7 @@ class Fenster(Gtk.ApplicationWindow):
         self.vorgemerkt = None    # Wechsel, sobald alle Tabs fertig sind
         self.login_fenster = None
         self.beendet = self.lade = False
+        self.neustart_ab = None   # Neustart vom Handy angefordert
         self.sperre_spaeter = threading.Lock()
         self.gespeichert = []
         self.set_default_size(*self.z.get("groesse", [1280, 820]))
@@ -490,7 +502,8 @@ class Fenster(Gtk.ApplicationWindow):
                 if (t.get("sid") and t["sid"] not in laufend
                         and sitzungen.transkript(t["sid"])):
                     neu = self.neuer_tab(t["cwd"], t["sid"], t.get("titel"),
-                                         t.get("modell"), merken=False)
+                                         t.get("modell"), merken=False,
+                                         fern=t.get("fern") and t.get("titel"))
                     neu.limit = t.get("limit")
                     if neu.limit and time.time() - neu.limit["reset"] > 86400:
                         neu.limit = None
@@ -851,7 +864,7 @@ class Fenster(Gtk.ApplicationWindow):
         b, h = self.get_size()
         self.z.update(
             tabs=[{"sid": t.sid, "cwd": t.cwd, "titel": t.titel, "modell": t.modell,
-                   "limit": t.limit}
+                   "limit": t.limit, "fern": bool(t.fern)}
                   for t in self.tabs() if t.sid and not t.zentrale],
             wache=self.wache,
             aktiv=max(self.nb.get_current_page(), 0), makros=self.makros, spaeter=self.spaeter,
@@ -887,6 +900,10 @@ class Fenster(Gtk.ApplicationWindow):
             text.append("Makros, die auf „fertig“ warten, lösen dann nicht aus.")
         if text and self.frage("Wirklich beenden?", "\n".join(text), "Beenden") != 0:
             return True
+        return self.schluss()
+
+    def schluss(self):
+        """Ohne Rückfrage sichern und beenden."""
         for p in self.spaeter:
             self.sichere_spaeter(p, sofort=True)
         self.merke()
@@ -2171,6 +2188,8 @@ class Fenster(Gtk.ApplicationWindow):
             t = self.finde_tab(b["tab"]) if b.get("tab") else None
             self.plane(m[0], time.time(), 0, t)
             return f"„{m[0]['name']}“ startet in: {t.titel if t else 'neue Session'}"
+        if a == "neustart":
+            return self.befehl_neustart(b.get("trotzdem"))
         t = self.finde_tab(b["tab"])
         if a == "sende":
             self.plane({"name": "Vom Handy", "text": b["text"]}, time.time(), 0, t)
@@ -2207,6 +2226,50 @@ class Fenster(Gtk.ApplicationWindow):
                 raise ValueError("Konnte die Session nicht merken.")
             return "Liegt unter „Für später“."
         raise ValueError(f"Unbekannter Befehl: {a}")
+
+    def befehl_neustart(self, trotzdem):
+        if self.neustart_ab:
+            return "Der Neustart läuft schon."
+        if self.wechsel:
+            raise ValueError("Gerade läuft ein Kontowechsel, bitte gleich nochmal.")
+        warnung = [f"- „{t.titel}“: {self.zustand(t)}, wird unterbrochen"
+                   for t in self.tabs() if not t.zentrale
+                   and (t.status in ("busy", "shell", "waiting") or not t.sid and t.pid
+                        and t.status == "start")]
+        warnung += [f"- Kette „{l['name']}“ hält an und muss danach am PC fortgesetzt werden"
+                    for l in self.laeufe if not l.get("pause")]
+        warnung += [f"- Geplant „{p['name']}“ ist gleich dran und würde verpasst"
+                    for p in self.zeitplan if not p.get("verpasst")
+                    and p["faellig"] < time.time() + NEUSTART_PAUSE + 60]
+        if warnung and not trotzdem:
+            raise ValueError("NICHT neu gestartet, es läuft noch etwas:\n" + "\n".join(warnung)
+                             + "\nMit --trotzdem geht es ohne Rücksicht darauf.")
+        self.neustart_ab = time.time()
+        GLib.timeout_add(500, self.neustart)
+        return (f"Das Cockpit beendet sich gleich und ist in etwa {dauer(NEUSTART_PAUSE)} "
+                "wieder da. Alle Tabs kommen zurück; die Zentrale erscheint als neue Session."
+                + ("\nUnterbrochen:\n" + "\n".join(warnung) if warnung else ""))
+
+    def neustart(self):
+        """Wartet, bis die Zentrale ihre Antwort zu Ende geschrieben hat."""
+        weg = time.time() - self.neustart_ab
+        if self.beendet:
+            return False
+        if weg < 3 or self.wechsel or weg < 30 and any(
+                t.zentrale and (t.status == "busy" or t.fertig_ab) for t in self.tabs()):
+            return True
+        try:
+            subprocess.Popen(
+                ["/bin/sh", "-c", NEUSTART, "sh", str(NEUSTART_PAUSE), str(os.getpid()),
+                 sys.executable, os.path.realpath(__file__), *sys.argv[1:]],
+                cwd=HOME, start_new_session=True, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            self.neustart_ab = None
+            self.melde(f"Neustart ging nicht: {e}", warnung=True)
+            return False
+        self.schluss()
+        return False
 
     def zustand(self, t):
         if t.im_limit():

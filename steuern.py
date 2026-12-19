@@ -48,6 +48,8 @@ def main():
         ("--name", "Name"), ("--notiz", "wo es weitergeht"))
     neu("makro", "gespeichertes Makro oder Kette starten",
         ("makro", "Teil des Namens"), ("--tab", "Ziel (sonst neue Session)"))
+    neu("neustart", "Cockpit beenden und nach einer Minute neu starten; warnt, wenn noch "
+        "etwas läuft", ("--trotzdem", "Warnung übergehen"))
     b = {k: v for k, v in vars(ap.parse_args()).items() if v not in (None, False)}
     for k in ("auftrag", "text"):
         if b.get(k) == "-":

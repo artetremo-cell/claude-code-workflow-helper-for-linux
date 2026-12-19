@@ -25,7 +25,8 @@ Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code 
   Beim nächsten Start sind die Tabs wieder da.
 - **Liste links:** alle gespeicherten Sessions (wie /resume), mit Suche. Doppelklick öffnet.
 - **Zentrale** (Handy-Knopf oben, an- und ausschaltbar, normalerweise aus): fester erster Tab mit Remote Control. Vom Handy aus kannst du dort neue Sessions
-  öffnen, alte fortsetzen, Nachrichten schicken, nachsehen, stoppen und Makros starten. Neue Sessions erscheinen von
+  öffnen, alte fortsetzen, Nachrichten schicken, nachsehen, stoppen, Makros starten und das Cockpit neu
+  starten (mit Warnung, wenn noch etwas läuft). Neue Sessions erscheinen von
   selbst einzeln auf dem Handy. Beginnt bei jedem Start frisch. Wer Zugriff auf dein Claude-Konto hat, kann damit
   deinen PC bedienen, also das Konto gut absichern.
 - **Für später:** Session merken (Lesezeichen-Knopf oder Rechtsklick auf Tab oder Verlauf), mit Name, Notiz und
@@ -75,6 +76,7 @@ Mit Fake-Home und Fake-Claude, ohne echte Logins:
     DISPLAY=:41 python3 tests/test_ketten.py
     DISPLAY=:41 python3 tests/test_spaeter.py
     DISPLAY=:41 python3 tests/test_zentrale.py
+    DISPLAY=:41 python3 tests/test_neustart.py
 
 ## Lizenz
 

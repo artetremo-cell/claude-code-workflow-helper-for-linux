@@ -15,7 +15,8 @@ session list, notifications, macros, workflow chains and account switching. **Th
 - **Tabs** with a status light per session: ready, working, waiting for you, background task running. Reopened on start.
 - **Session list** with search: everything `/resume` knows, double-click to open.
 - **Hub tab** (phone button in the header, can be switched on and off, off by default): a permanent first tab with Remote Control. From your phone you can open new sessions,
-  resume old ones, send messages, check on, stop and close sessions and start macros. New sessions show up on the phone
+  resume old ones, send messages, check on, stop and close sessions, start macros and restart the
+  cockpit (with a warning if something is still running). New sessions show up on the phone
   by themselves. It starts fresh on every launch. Anyone with access to your Claude account can control your PC
   through it, so protect that account well.
 - **For later:** bookmark unfinished sessions with a name, note and date. The cockpit keeps its own copy and restores
