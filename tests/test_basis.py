@@ -57,6 +57,39 @@ class T(unittest.TestCase):
         c = k.lies(k.CRED); c["claudeAiOauth"]["accessToken"] = "q"; k.schreibe(k.CRED, c)
         k.sichere_aktiven(); self.assertEqual(k.liste()[0]["name"], "Haupt")
         with self.assertRaises(k.KontoFehler): k.entfernen("aaa")
+    def test_zentrale_protokoll_und_loeschen(self):
+        import protokoll as p, uuid, subprocess
+        ids = [str(uuid.uuid4()) for _ in range(6)]; alt, leer, offen, frisch, fremd, laeuft = ids
+        o = H + "/.claude/projects/-x"; os.makedirs(o + "/" + alt)
+        def z(typ, inhalt, **k): return json.dumps({"type": typ, "timestamp": "2026-12-19T16:42:27.131Z", "message": {"content": inhalt}, **k}) + "\n"
+        for i in ids:
+            with open(f"{o}/{i}.jsonl", "w") as f:
+                f.write(json.dumps({"type": "custom-title", "customTitle": "Zentrale"}) + "\nkaputt\n")
+                if i != leer:
+                    f.write(z("user", [{"type": "text", "text": "Mach Neustart"}]) + z("user", [{"type": "tool_result", "content": "GEHEIM"}]) + z("user", "x", isMeta=True)
+                            + z("assistant", [{"type": "tool_use", "name": "Bash", "input": {"command": "python3 /a/steuern.py neustart"}}, {"type": "text", "text": "Läuft"}]))
+            if i != frisch: os.utime(f"{o}/{i}.jsonl", (1, 1))
+            if i != fremd: p.merke(i); p.merke(i)
+        p.merke("../../x"); self.assertEqual(len(p.gemerkte()), 5)
+        da = lambda: {i for i in ids if os.path.exists(f"{o}/{i}.jsonl")}
+        kind = subprocess.Popen(["sleep", "60"]); os.makedirs(H + "/.claude/sessions")
+        k.schreibe(H + "/.claude/sessions/1.json", {"pid": kind.pid, "sessionId": laeuft})
+        try:
+            echt = p.schreibe                         # Protokoll geht nicht: nichts löschen
+            def voll(*a): raise OSError("voll")
+            p.schreibe = voll
+            try: p.raeume_auf({offen})
+            finally: p.schreibe = echt
+            self.assertEqual(da(), set(ids)); self.assertIn(alt, p.gemerkte())
+            p.schreibe(alt, f"{o}/{alt}.jsonl")       # schon protokolliert: nicht doppelt
+            p.raeume_auf({offen, None})
+        finally: kind.kill(); kind.wait()
+        self.assertEqual(da(), {offen, frisch, fremd, laeuft}); self.assertFalse(os.path.exists(o + "/" + alt))
+        self.assertEqual(set(p.gemerkte()), {offen, frisch, laeuft})
+        (n,) = os.listdir(p.ORDNER); t = open(p.ORDNER + "/" + n).read()
+        self.assertEqual((n, t.count("===")), ("zentrale-2026-12.txt", 1))
+        for x in ("Du: Mach Neustart", "→ Cockpit: neustart", "Zentrale: Läuft", alt): self.assertEqual(t.count(x), 1, t)
+        self.assertNotIn("GEHEIM", t); self.assertEqual(os.stat(p.ORDNER + "/" + n).st_mode & 0o777, 0o600)
     def test_session_lesen_grosse_datei(self):
         d = s.PROJEKTE + "/-a-b"; os.makedirs(d)
         with open(d + "/x.jsonl", "w") as f:

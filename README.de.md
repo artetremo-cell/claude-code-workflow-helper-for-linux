@@ -22,13 +22,16 @@ Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code 
 ## Was es kann
 
 - **Tabs:** grün = bereit, orange = arbeitet, rot = wartet auf dich, blau = Hintergrundaufgabe läuft.
-  Beim nächsten Start sind die Tabs wieder da.
+  Beim nächsten Start sind die Tabs wieder da. Das + hinter dem letzten Tab öffnet eine neue Session.
 - **Liste links:** alle gespeicherten Sessions (wie /resume), mit Suche. Doppelklick öffnet.
 - **Zentrale** (Handy-Knopf oben, an- und ausschaltbar, normalerweise aus): fester erster Tab mit Remote Control. Vom Handy aus kannst du dort neue Sessions
   öffnen, alte fortsetzen, Nachrichten schicken, nachsehen, stoppen, Makros starten und das Cockpit neu
   starten (mit Warnung, wenn noch etwas läuft). Neue Sessions erscheinen von
   selbst einzeln auf dem Handy. Beginnt bei jedem Start frisch. Wer Zugriff auf dein Claude-Konto hat, kann damit
   deinen PC bedienen, also das Konto gut absichern.
+  Der Tab lässt sich verstecken (Auge am Tab, zurück über den Handy-Knopf), die Zentrale läuft dann weiter.
+  Beendete Zentrale-Sessions landen als Text in `~/.config/claude-cockpit/zentrale-protokoll` (eine Datei je Monat:
+  Nachrichten, Antworten, Befehle), danach wird ihr Transkript **gelöscht**. Andere Sessions sind davon nie betroffen.
 - **Für später:** Session merken (Lesezeichen-Knopf oder Rechtsklick auf Tab oder Verlauf), mit Name, Notiz und
   Datum. Das Cockpit hebt eine eigene Kopie auf und holt die Session zurück, falls Claude Code sie gelöscht hat
   (das macht es normalerweise nach 30 Tagen). Weg ist sie erst, wenn du sie abhakst.
@@ -77,6 +80,7 @@ Mit Fake-Home und Fake-Claude, ohne echte Logins:
     DISPLAY=:41 python3 tests/test_spaeter.py
     DISPLAY=:41 python3 tests/test_zentrale.py
     DISPLAY=:41 python3 tests/test_neustart.py
+    DISPLAY=:41 python3 tests/test_tabs.py
 
 ## Lizenz
 

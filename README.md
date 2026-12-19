@@ -19,6 +19,9 @@ session list, notifications, macros, workflow chains and account switching. **Th
   cockpit (with a warning if something is still running). New sessions show up on the phone
   by themselves. It starts fresh on every launch. Anyone with access to your Claude account can control your PC
   through it, so protect that account well.
+  The tab can be hidden (eye icon, back via the phone button) while the hub keeps running. Finished hub sessions are
+  logged as text in `~/.config/claude-cockpit/zentrale-protokoll` (messages, replies, commands; one file per month) and
+  their transcripts are then **deleted**. Other sessions are never touched.
 - **For later:** bookmark unfinished sessions with a name, note and date. The cockpit keeps its own copy and restores
   the session if Claude Code has cleaned it up (by default after 30 days). It stays until you tick it off.
 - **Watcher:** desktop notification and sound when a session finishes or needs your input.

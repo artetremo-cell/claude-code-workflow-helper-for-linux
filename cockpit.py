@@ -23,9 +23,10 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Notify, Pango, Vte  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import konten  # noqa: E402
+import protokoll  # noqa: E402
 import sitzungen  # noqa: E402
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 HOME = os.path.expanduser("~")
 CLAUDE = os.environ.get("COCKPIT_CLAUDE") or os.path.join(HOME, ".local/bin/claude")
 if not os.path.exists(CLAUDE):
@@ -94,6 +95,7 @@ CSS = b"""
 .klein { font-size: 85%; opacity: 0.65; }
 .status { padding: 3px 10px; font-size: 90%; }
 .offen { color: #3fae5a; }
+.plus { padding: 0 6px; }
 """
 
 
@@ -186,7 +188,12 @@ class Tab(Gtk.Box):
         zu.set_relief(Gtk.ReliefStyle.NONE)
         zu.set_tooltip_text("Tab schließen (Session bleibt in der Liste)")
         zu.connect("clicked", lambda *_: self.f.tab_schliessen(self))
-        for w in (self.punkt, self.name) + (() if zentrale else (zu,)):
+        if zentrale:
+            zu = Gtk.Button.new_from_icon_name("view-conceal-symbolic", Gtk.IconSize.MENU)
+            zu.set_relief(Gtk.ReliefStyle.NONE)
+            zu.set_tooltip_text("Tab verstecken (läuft weiter, zurück über den Handy-Knopf)")
+            zu.connect("clicked", lambda *_: self.f.verstecke_zentrale(True))
+        for w in (self.punkt, self.name, zu):
             kopf.pack_start(w, False, False, 0)
         self.kopf.show_all()
         self.zeige_kopf()
@@ -196,7 +203,9 @@ class Tab(Gtk.Box):
         if ev.button != 3:
             return False
         if self.zentrale:
-            self.f.menue(ev, (("Zurücksetzen (frisch anfangen)", self.beende),))
+            self.f.menue(ev, (
+                ("Tab verstecken", lambda: self.f.verstecke_zentrale(True)),
+                ("Zurücksetzen (frisch anfangen)", self.beende)))
             return True
         self.f.menue(ev, (
             ("Für später merken …", lambda: self.f.merke_tab(self)),
@@ -300,6 +309,9 @@ class Tab(Gtk.Box):
         if self.zentrale:
             self.pruefe_rc(d)
         self.sid = d.get("sessionId") or self.sid
+        if self.zentrale and self.sid != alt[2]:
+            with self.f.sperre_protokoll:
+                protokoll.merke(self.sid)
         self.status = d.get("status") or "idle"
         self.stempel = (d.get("statusUpdatedAt") or 0) / 1000
         if self.status != alt[0]:
@@ -480,6 +492,7 @@ class Fenster(Gtk.ApplicationWindow):
         self.beendet = self.lade = False
         self.neustart_ab = None   # Neustart vom Handy angefordert
         self.sperre_spaeter = threading.Lock()
+        self.sperre_protokoll = threading.Lock()
         self.gespeichert = []
         self.set_default_size(*self.z.get("groesse", [1280, 820]))
         self.set_icon_from_file(os.path.join(
@@ -509,7 +522,7 @@ class Fenster(Gtk.ApplicationWindow):
                         neu.limit = None
         if not [t for t in self.tabs() if not t.zentrale]:
             self.neuer_tab()
-        self.nb.set_current_page(min(self.z.get("aktiv", 0), self.nb.get_n_pages() - 1))
+        self.waehle_tab(self.tabs()[min(self.z.get("aktiv", 0), len(self.tabs()) - 1)])
         self.merke()
         self.takt_konto()
         self.hole_neue_makros()
@@ -622,7 +635,8 @@ class Fenster(Gtk.ApplicationWindow):
         self.seite.set_size_request(230, -1)
 
         self.nb = Gtk.Notebook(scrollable=True)
-        self.nb.connect("switch-page", lambda *_: GLib.idle_add(self.tab_gewechselt))
+        self.baue_plus()
+        self.nb.connect("switch-page", self.seite_gewechselt)
         self.nb.connect("page-reordered", lambda *_: self.umsortiert())
         paned = Gtk.Paned()
         paned.pack1(self.seite, False, False)
@@ -635,6 +649,36 @@ class Fenster(Gtk.ApplicationWindow):
         box.pack_start(paned, True, True, 0)
         box.pack_start(self.status, False, False, 0)
         self.add(box)
+
+    def baue_plus(self):
+        """Kleine Karte hinter dem letzten Tab. Ihre Seite sieht man nur, wenn sonst
+        kein Tab sichtbar ist."""
+        self.plus = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        self.plus.add(self.knopf("tab-new-symbolic", "Neue Session", "Neue Session öffnen",
+                                 lambda *_: self.neuer_tab()))
+        kopf = Gtk.EventBox(visible_window=False)
+        kopf.get_style_context().add_class("plus")
+        kopf.set_tooltip_text("Neue Session (Strg+Umschalt+T)\n"
+                              "Rechtsklick: in einem anderen Ordner")
+        kopf.add(Gtk.Image.new_from_icon_name("list-add-symbolic", Gtk.IconSize.MENU))
+        kopf.connect("button-press-event", self.plus_maus)
+        self.plus.show_all()
+        kopf.show_all()
+        self.nb.append_page(self.plus, kopf)
+
+    def plus_maus(self, _w, ev):
+        if ev.type == Gdk.EventType.BUTTON_PRESS and ev.button == 1:
+            self.neuer_tab()
+        elif ev.type == Gdk.EventType.BUTTON_PRESS and ev.button == 3:
+            self.menue(ev, (("Neue Session", self.neuer_tab),
+                            ("Neue Session in anderem Ordner …", self.ordner_waehlen)))
+        return True
+
+    def seite_gewechselt(self, _nb, seite, _nr):
+        ev = Gtk.get_current_event()
+        if seite is self.plus and ev and ev.type == Gdk.EventType.BUTTON_PRESS:
+            GLib.idle_add(lambda: self.neuer_tab() and False)   # Rand der Karte getroffen
+        GLib.idle_add(self.tab_gewechselt)
 
     def popover(self, fuelle):
         p = Gtk.Popover()
@@ -708,11 +752,18 @@ class Fenster(Gtk.ApplicationWindow):
 
     # ---------- Tabs ----------
     def tabs(self):
-        return [self.nb.get_nth_page(i) for i in range(self.nb.get_n_pages())]
+        return [t for t in self.nb.get_children() if t is not self.plus]
 
     def tab(self):
         i = self.nb.get_current_page()
-        return self.nb.get_nth_page(i) if i >= 0 else None
+        t = self.nb.get_nth_page(i) if i >= 0 else None
+        return None if t is self.plus else t
+
+    def waehle_tab(self, t):
+        """Nach vorn holen; ist er versteckt, den nächsten sichtbaren."""
+        if not t.get_visible():
+            t = next((x for x in self.tabs() if x.get_visible()), self.plus)
+        self.nb.set_current_page(self.nb.page_num(t))
 
     def fokus(self):
         if self.tab():
@@ -723,6 +774,8 @@ class Fenster(Gtk.ApplicationWindow):
         for t in self.tabs()[1:]:
             if t.zentrale:
                 self.nb.reorder_child(t, 0)     # bleibt immer vorn
+        if self.nb.page_num(self.plus) != self.nb.get_n_pages() - 1:
+            self.nb.reorder_child(self.plus, -1)
         self.merke()
 
     def neuer_tab(self, cwd=None, sid=None, titel=None, modell=None, merken=True,
@@ -731,7 +784,7 @@ class Fenster(Gtk.ApplicationWindow):
             self.melde("Kontowechsel läuft gerade – gleich nochmal.")
             return None
         t = Tab(self, cwd or STANDARD_ORDNER, sid, titel, modell, fern=fern)
-        i = self.nb.append_page(t, t.kopf)
+        i = self.nb.insert_page(t, t.kopf, self.nb.page_num(self.plus))
         self.nb.set_tab_reorderable(t, True)
         if vorn:
             self.nb.set_current_page(i)
@@ -788,6 +841,12 @@ class Fenster(Gtk.ApplicationWindow):
     def tab_entfernen(self, t):
         i = self.nb.page_num(t)
         if i >= 0:
+            if t is self.tab():     # sonst käme nach dem letzten Tab die Plus-Karte
+                rest = [x for x in self.tabs() if x.get_visible()]
+                n = rest.index(t)
+                nah = rest[n + 1:n + 2] or rest[:n][-1:]
+                if nah:
+                    self.nb.set_current_page(self.nb.page_num(nah[0]))
             self.nb.remove_page(i)
             t.destroy()
             self.merke()
@@ -929,9 +988,9 @@ class Fenster(Gtk.ApplicationWindow):
         if k == Gdk.KEY_F9:
             self.leiste_umschalten()
         elif strg and k in (Gdk.KEY_Page_Up, Gdk.KEY_Page_Down) and t:
-            n = self.nb.get_n_pages()
-            self.nb.set_current_page((self.nb.get_current_page()
-                                      + (1 if k == Gdk.KEY_Page_Down else -1)) % n)
+            da = [x for x in self.tabs() if x.get_visible()]
+            self.waehle_tab(da[(da.index(t) + (1 if k == Gdk.KEY_Page_Down else -1))
+                               % len(da)])
         elif strg and um and k == Gdk.KEY_t:
             self.neuer_tab()
         elif strg and um and k == Gdk.KEY_w and t:
@@ -963,11 +1022,22 @@ class Fenster(Gtk.ApplicationWindow):
         if not self.lade and not self.beendet:
             self.lade = True
             gemerkt = list(self.spaeter)
+            behalten = {p["sid"] for p in gemerkt} | {t.sid for t in self.tabs()}
 
             def arbeit():
-                for p in gemerkt:
-                    self.sichere_spaeter(p)
-                GLib.idle_add(self.zeige_liste, sitzungen.alle())
+                liste = self.gespeichert
+                try:
+                    for p in gemerkt:
+                        self.sichere_spaeter(p)
+                    with self.sperre_protokoll:
+                        try:
+                            protokoll.raeume_auf(behalten)
+                        except OSError as e:
+                            print("Zentrale-Protokoll:", e, file=sys.stderr)
+                        zentrale = set(protokoll.gemerkte())
+                    liste = [s for s in sitzungen.alle() if s["id"] not in zentrale]
+                finally:
+                    GLib.idle_add(self.zeige_liste, liste)
             threading.Thread(target=arbeit, daemon=True).start()
         return True
 
@@ -1239,7 +1309,7 @@ class Fenster(Gtk.ApplicationWindow):
     def takt_konto(self):
         if self.wechsel or self.beendet:
             return True
-        if self.nb.get_n_pages():
+        if self.tabs():
             self.hole_neue_makros()
         try:
             konten.sichere_aktiven()
@@ -2089,7 +2159,30 @@ class Fenster(Gtk.ApplicationWindow):
             return
         z = Tab(self, STANDARD_ORDNER, titel="Zentrale", modell="sonnet", zentrale=True)
         self.nb.insert_page(z, z.kopf, 0)
+        z.set_visible(not self.z.get("zentrale_versteckt"))
         z.starte()
+
+    def verstecke_zentrale(self, weg):
+        """Nur die Anzeige: die Zentrale läuft weiter und bleibt vom Handy erreichbar."""
+        self.z["zentrale_versteckt"] = weg
+        for t in self.tabs():
+            if t.zentrale:
+                if weg and t is self.tab():
+                    andere = [x for x in self.tabs() if x is not t and x.get_visible()]
+                    self.nb.set_current_page(self.nb.page_num((andere or [self.plus])[0]))
+                t.set_visible(not weg)
+                if not weg:
+                    self.waehle_tab(t)
+        self.merke()
+        self.fokus()
+
+    def zeige_protokoll(self):
+        os.makedirs(protokoll.ORDNER, mode=0o700, exist_ok=True)
+        try:
+            Gtk.show_uri_on_window(self, Gio.File.new_for_path(
+                protokoll.ORDNER).get_uri(), Gdk.CURRENT_TIME)
+        except GLib.Error as e:
+            self.melde(f"Ließ sich nicht öffnen: {e.message}", warnung=True)
 
     def schalte_zentrale(self, an):
         if self.wechsel:
@@ -2104,7 +2197,7 @@ class Fenster(Gtk.ApplicationWindow):
                 self.tab_schliessen(t)
         return True
 
-    def fuelle_zentrale(self, box, _pop):
+    def fuelle_zentrale(self, box, pop):
         h = Gtk.Box(spacing=20)
         h.pack_start(label("Zentrale fürs Handy", "titel"), True, True, 0)
         s = Gtk.Switch(active=self.zentrale_an(), valign=Gtk.Align.CENTER)
@@ -2118,6 +2211,15 @@ class Fenster(Gtk.ApplicationWindow):
             "öffnest, steuerst und schließt du Sessions auf diesem PC. Beginnt bei jedem "
             "Start frisch.\n\nWer in dein Claude-Konto kommt, kann damit auch deinen PC "
             "bedienen.", "klein", wrap=True, max_width_chars=46), False, False, 2)
+        if self.zentrale_an():
+            weg = bool(self.z.get("zentrale_versteckt"))
+            self.zeilenknopf(box, "Tab wieder anzeigen" if weg else "Tab verstecken",
+                             lambda *_: (pop.popdown(), self.verstecke_zentrale(not weg)),
+                             "Die Zentrale läuft weiter, auch wenn man sie nicht sieht.")
+        self.zeilenknopf(box, "Protokoll öffnen",
+                         lambda *_: (pop.popdown(), self.zeige_protokoll()),
+                         "Alte Zentrale-Sessions landen dort als Text und werden "
+                         "dann gelöscht.")
 
     # ---------- Fernsteuerung (steuern.py) ----------
     def lies_befehle(self):
