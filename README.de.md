@@ -1,0 +1,71 @@
+# Claude:Code Workflow Helper for Linux
+
+*[English version](README.md)*
+
+**Claude-Cockpit** ist ein kleines Programm für Linux, in dem [Claude Code](https://code.claude.com) in Tabs läuft –
+mit Session-Liste, Wächter, Makros, Workflow-Ketten und Kontowechsel. Oberfläche auf Deutsch.
+
+![Makrokette bearbeiten](docs/kette.png)
+
+> Inoffizielles Hobbyprojekt, nicht von Anthropic und nicht mit Anthropic verbunden. „Claude“ ist eine Marke von
+> Anthropic. Gebaut mit Claude Code. Beta, Benutzung auf eigene Gefahr.
+
+## Installation
+
+Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code muss installiert sein.
+
+    sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 gir1.2-notify-0.7
+    git clone https://github.com/artetremo-cell/claude-code-workflow-helper-for-linux.git
+    cd claude-code-workflow-helper-for-linux
+    ./install.sh ~/mein-arbeitsordner
+
+## Was es kann
+
+- **Tabs:** grün = bereit, orange = arbeitet, rot = wartet auf dich, blau = Hintergrundaufgabe läuft.
+  Beim nächsten Start sind die Tabs wieder da.
+- **Liste links:** alle gespeicherten Sessions (wie /resume), mit Suche. Doppelklick öffnet.
+- **Konto:** Logins speichern und wechseln. Beim Wechsel werden die Tabs beendet, der Login getauscht
+  und dieselben Sessions wieder geöffnet. Alle Konten nutzen dasselbe ~/.claude.
+- **Modell:** schickt `/model …` an die aktuelle Session (wird auch Standard für neue Sessions).
+- **Makros:** Befehle als Knopf speichern oder planen (in X Min, um Uhrzeit, alle X Min).
+  Läuft nur, solange das Cockpit offen ist. Wartet, bis die Session bereit ist, und beantwortet nie Rückfragen.
+  Auch „wenn eine Session fertig ist“: A fertig → Befehl an A, B oder eine neue Session, 1 bis 99 Mal.
+  Limit, Fehler, Abbruch mit Esc und noch laufende Hintergrundbefehle zählen nicht als fertig.
+  Fertige Makros/Ketten als `*.json` in ~/.config/claude-cockpit/makros-neu werden von selbst übernommen.
+- **Makroketten:** mehrere Schritte nacheinander, jeweils in derselben oder einer neuen Session. Jeder Schritt startet
+  wahlweise, wenn der vorige wirklich fertig ist, X Min danach oder X Min nach dessen Start (auch parallel). Bei Fehler, Esc oder Neustart hält die Kette an; im Makro-Menü
+  lässt sie sich fortsetzen (▶), weiterschalten (⏭) oder beenden (✕). Ketten lassen sich planen wie Makros.
+- **Limit:** Ist ein Limit erreicht, wartet das Cockpit bis zum Reset plus 3 Minuten. Macht Claude dann nicht von
+  selbst weiter, schickt es „mach weiter“. Abschaltbar im Makro-Menü; gilt nur für das Konto, das im Limit war.
+- **Glocke (Wächter):** Meldung und Ton, wenn ein Tab fertig ist oder etwas von dir braucht. Klick auf die
+  Meldung springt zum Tab; ungesehene Tabs sind fett. Der Tab, den du gerade ansiehst, wird nicht gemeldet.
+- **Kamera:** Bild der sichtbaren Session nach ~/Bilder/Claude-Screenshots und in die Zwischenablage.
+
+Tasten: Strg+Umschalt+T neu, +W schließen, +S Screenshot, +C/+V kopieren/einfügen,
+Strg+Bild auf/ab Tab wechseln, Strg +/-/0 Schriftgröße, F9 Liste, Strg+Klick öffnet Links.
+
+## Gut zu wissen
+
+- Das Programm liest Claudes eigene Dateien unter `~/.claude` (Sessions, Status). Das ist keine offizielle
+  Schnittstelle, ein Update von Claude Code kann etwas kaputt machen.
+- Beim Kontowechsel tauscht es nur den Login in `~/.claude/.credentials.json` und `~/.claude.json`.
+- Eigene Daten liegen in `~/.config/claude-cockpit`. Der Ordner `konten/` enthält die Logins **unverschlüsselt**
+  (nur für dich lesbar, wie bei Claude Code selbst unter Linux): nie weitergeben oder hochladen.
+- Makros und Ketten schicken Befehle ohne Nachfrage ab und verbrauchen dein Limit. Es gelten die Nutzungsbedingungen
+  von Anthropic.
+
+## Makro-Dateien
+
+Eine `*.json` in `~/.config/claude-cockpit/makros-neu` wird von selbst übernommen. Beispiel: [beispiel-makros.json](docs/beispiel-makros.json)
+
+## Tests
+
+Mit Fake-Home und Fake-Claude, ohne echte Logins:
+
+    python3 tests/test_basis.py
+    Xephyr :41 -screen 1300x900 & DISPLAY=:41 python3 tests/test_gui.py
+    DISPLAY=:41 python3 tests/test_ketten.py
+
+## Lizenz
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md): frei für nichtkommerzielle Nutzung.

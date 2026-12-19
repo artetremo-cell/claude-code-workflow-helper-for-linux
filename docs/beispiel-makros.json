@@ -1,0 +1,30 @@
+[
+ {
+  "name": "Mach weiter",
+  "text": "Mach da weiter, wo du aufgehört hast."
+ },
+ {
+  "name": "Bauen und prüfen",
+  "text": "Baue, was in AUFTRAG.md steht, und committe.",
+  "schritte": [
+   {
+    "text": "Baue, was in AUFTRAG.md steht, und committe.",
+    "neu": false
+   },
+   {
+    "text": "Führe alle Tests aus und behebe, was rot ist.",
+    "neu": false
+   },
+   {
+    "text": "Prüfe den letzten Commit auf Fehler und schreib die Funde nach PRUEFUNG.md.",
+    "neu": true
+   },
+   {
+    "text": "Lies PRUEFUNG.md und behebe die bestätigten Funde.",
+    "neu": false,
+    "wann": "pause",
+    "min": 2
+   }
+  ]
+ }
+]
