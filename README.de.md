@@ -24,6 +24,9 @@ Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code 
 - **Tabs:** grün = bereit, orange = arbeitet, rot = wartet auf dich, blau = Hintergrundaufgabe läuft.
   Beim nächsten Start sind die Tabs wieder da.
 - **Liste links:** alle gespeicherten Sessions (wie /resume), mit Suche. Doppelklick öffnet.
+- **Für später:** Session merken (Lesezeichen-Knopf oder Rechtsklick auf Tab oder Verlauf), mit Name, Notiz und
+  Datum. Das Cockpit hebt eine eigene Kopie auf und holt die Session zurück, falls Claude Code sie gelöscht hat
+  (das macht es normalerweise nach 30 Tagen). Weg ist sie erst, wenn du sie abhakst.
 - **Konto:** Logins speichern und wechseln. Beim Wechsel werden die Tabs beendet, der Login getauscht
   und dieselben Sessions wieder geöffnet. Alle Konten nutzen dasselbe ~/.claude.
 - **Modell:** schickt `/model …` an die aktuelle Session (wird auch Standard für neue Sessions).
@@ -51,6 +54,7 @@ Strg+Bild auf/ab Tab wechseln, Strg +/-/0 Schriftgröße, F9 Liste, Strg+Klick �
 - Beim Kontowechsel tauscht es nur den Login in `~/.claude/.credentials.json` und `~/.claude.json`.
 - Eigene Daten liegen in `~/.config/claude-cockpit`. Der Ordner `konten/` enthält die Logins **unverschlüsselt**
   (nur für dich lesbar, wie bei Claude Code selbst unter Linux): nie weitergeben oder hochladen.
+  In `spaeter/` liegen Kopien der gemerkten Gespräche.
 - Makros und Ketten schicken Befehle ohne Nachfrage ab und verbrauchen dein Limit. Es gelten die Nutzungsbedingungen
   von Anthropic.
 
@@ -65,6 +69,7 @@ Mit Fake-Home und Fake-Claude, ohne echte Logins:
     python3 tests/test_basis.py
     Xephyr :41 -screen 1300x900 & DISPLAY=:41 python3 tests/test_gui.py
     DISPLAY=:41 python3 tests/test_ketten.py
+    DISPLAY=:41 python3 tests/test_spaeter.py
 
 ## Lizenz
 

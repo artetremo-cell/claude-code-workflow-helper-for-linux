@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 
 HOME = os.path.expanduser("~")
 PROJEKTE = os.path.join(HOME, ".claude", "projects")
@@ -17,6 +18,60 @@ def _zeilen(roh, erste_weg, letzte_weg=False):
     if letzte_weg:
         z = z[:-1]
     return z
+
+
+def _kopiere(von, nach):
+    """Atomar kopieren, nur wenn sich etwas geändert hat."""
+    try:
+        a, b = os.stat(von), os.stat(nach)
+        if (a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns):
+            return
+    except FileNotFoundError:
+        pass
+    os.makedirs(os.path.dirname(nach), mode=0o700, exist_ok=True)
+    tmp = nach + ".teil"
+    shutil.copy2(von, tmp)
+    os.replace(tmp, nach)
+
+
+def _kopiere_baum(von, nach):
+    for ordner, _, dateien in os.walk(von):
+        for n in dateien:
+            q = os.path.join(ordner, n)
+            if os.path.isfile(q) and not os.path.islink(q) and not n.endswith(".teil"):
+                try:
+                    _kopiere(q, os.path.join(nach, os.path.relpath(q, von)))
+                except FileNotFoundError:
+                    continue    # gerade eben von Claude entfernt
+
+
+def sichere(sid, ziel):
+    """Session samt Beiwerk (Subagenten, Ausgaben) nach ziel/<sid>/ kopieren.
+    Gibt den Projektordner-Namen zurück oder None, wenn es kein Transkript gibt."""
+    pfad = transkript(sid)
+    if not pfad or not os.path.getsize(pfad):
+        return None
+    _kopiere(pfad, os.path.join(ziel, sid, "verlauf.jsonl"))
+    _kopiere_baum(pfad[:-6], os.path.join(ziel, sid, "beiwerk"))
+    return os.path.basename(os.path.dirname(pfad))
+
+
+def stelle_wieder_her(sid, projekt, ziel):
+    """Von Claude gelöschte Session aus der Kopie zurückholen."""
+    if transkript(sid):
+        return True
+    kopie = os.path.join(ziel, sid, "verlauf.jsonl")
+    if not os.path.exists(kopie) or not projekt or "/" in projekt:
+        return False
+    pfad = os.path.join(PROJEKTE, projekt, sid + ".jsonl")
+    _kopiere_baum(os.path.join(ziel, sid, "beiwerk"), pfad[:-6])
+    _kopiere(kopie, pfad)
+    # frisches Datum, sonst räumt Claude sie beim Start gleich wieder weg
+    for ordner, _, dateien in os.walk(pfad[:-6]):
+        for n in dateien:
+            os.utime(os.path.join(ordner, n))
+    os.utime(pfad)
+    return True
 
 
 def _prompt(d):

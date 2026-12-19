@@ -14,6 +14,8 @@ session list, notifications, macros, workflow chains and account switching. **Th
 
 - **Tabs** with a status light per session: ready, working, waiting for you, background task running. Reopened on start.
 - **Session list** with search: everything `/resume` knows, double-click to open.
+- **For later:** bookmark unfinished sessions with a name, note and date. The cockpit keeps its own copy and restores
+  the session if Claude Code has cleaned it up (by default after 30 days). It stays until you tick it off.
 - **Watcher:** desktop notification and sound when a session finishes or needs your input.
 - **Macros:** saved commands, run now, at a time, every X minutes, or when another session finishes.
 - **Macro chains** for workflows: each step in the same or a new session, started when the previous step is done,
@@ -38,6 +40,7 @@ Tested on Linux Mint 22 (Cinnamon, X11) with Claude Code 2.1.353. Claude Code mu
 - Switching accounts only swaps the login in `~/.claude/.credentials.json` and `~/.claude.json`.
 - Its data lives in `~/.config/claude-cockpit`. The `konten/` folder holds the logins **unencrypted** (readable only by
   you, like Claude Code itself on Linux). Never share or upload it.
+  `spaeter/` holds copies of bookmarked conversations.
 - Macros and chains send commands without asking and use up your limit. Anthropic's terms apply.
 - Macro files (`*.json`) dropped into `~/.config/claude-cockpit/makros-neu` are imported automatically, see
   [docs/beispiel-makros.json](docs/beispiel-makros.json).

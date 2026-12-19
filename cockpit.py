@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import konten  # noqa: E402
 import sitzungen  # noqa: E402
 
-VERSION = "0.5.2"
+VERSION = "0.6.0"
 HOME = os.path.expanduser("~")
 CLAUDE = os.environ.get("COCKPIT_CLAUDE") or os.path.join(HOME, ".local/bin/claude")
 if not os.path.exists(CLAUDE):
@@ -38,6 +38,7 @@ if "--ordner" in sys.argv[:-1]:
         STANDARD_ORDNER = HOME
 # Hier abgelegte *.json (Liste von Makros/Ketten) übernimmt das Cockpit von selbst
 NEUE_MAKROS = os.path.join(konten.BASIS, "makros-neu")
+SPAETER = os.path.join(konten.BASIS, "spaeter")   # Kopien der gemerkten Sessions
 ZUSTAND = os.path.join(konten.BASIS, "zustand.json")
 BILDER = os.path.join(GLib.get_user_special_dir(
     GLib.UserDirectory.DIRECTORY_PICTURES) or HOME, "Claude-Screenshots")
@@ -142,7 +143,10 @@ class Tab(Gtk.Box):
                            adjustment=t.get_vadjustment())
         self.pack_start(sb, False, False, 0)
 
-        self.kopf = Gtk.Box(spacing=6)
+        self.kopf = Gtk.EventBox(visible_window=False)
+        self.kopf.connect("button-press-event", self.kopf_maus)
+        kopf = Gtk.Box(spacing=6)
+        self.kopf.add(kopf)
         self.punkt = Gtk.Label()
         self.name = Gtk.Label(ellipsize=Pango.EllipsizeMode.END, width_chars=16,
                               max_width_chars=24, xalign=0)
@@ -151,10 +155,18 @@ class Tab(Gtk.Box):
         zu.set_tooltip_text("Tab schließen (Session bleibt in der Liste)")
         zu.connect("clicked", lambda *_: self.f.tab_schliessen(self))
         for w in (self.punkt, self.name, zu):
-            self.kopf.pack_start(w, False, False, 0)
+            kopf.pack_start(w, False, False, 0)
         self.kopf.show_all()
         self.zeige_kopf()
         self.show_all()
+
+    def kopf_maus(self, _w, ev):
+        if ev.button != 3:
+            return False
+        self.f.menue(ev, (
+            ("Für später merken …", lambda: self.f.merke_tab(self)),
+            ("Tab schließen", lambda: self.f.tab_schliessen(self))))
+        return True
 
     def zeige_kopf(self):
         farbe, txt = PUNKT.get(self.status, PUNKT["idle"])
@@ -246,7 +258,8 @@ class Tab(Gtk.Box):
             # erst melden, wenn es nicht sofort mit der nächsten Aufgabe weitergeht
             self.fertig_ab = None
             self.abgeschlossen()
-        self.titel = d.get("name") or self.titel
+        gemerkt = self.f.spaeter_von(self.sid)
+        self.titel = (gemerkt and gemerkt["name"]) or d.get("name") or self.titel
         if self.status in ("idle", "shell"):
             self.bereit_seit = self.bereit_seit or time.time()
         else:
@@ -379,6 +392,7 @@ class Fenster(Gtk.ApplicationWindow):
             z = {}
         self.z = z if isinstance(z, dict) else {}
         self.makros = self.z.get("makros", [])
+        self.spaeter = self.z.get("spaeter", [])   # gemerkte Sessions
         self.wache = {"fertig": True, "frage": True, "ton": True,
                       **self.z.get("wache", {})}
         Notify.init("Claude-Cockpit")
@@ -396,6 +410,7 @@ class Fenster(Gtk.ApplicationWindow):
         self.vorgemerkt = None    # Wechsel, sobald alle Tabs fertig sind
         self.login_fenster = None
         self.beendet = self.lade = False
+        self.sperre_spaeter = threading.Lock()
         self.gespeichert = []
         self.set_default_size(*self.z.get("groesse", [1280, 820]))
         self.set_icon_from_file(os.path.join(
@@ -472,6 +487,9 @@ class Fenster(Gtk.ApplicationWindow):
         self.b_makro = self.knopf("alarm-symbolic", "Makros",
                                   "Makros erstellen, starten und planen", menue=True)
         self.b_makro.set_popover(self.popover(self.fuelle_makros))
+        merk = self.knopf("bookmark-new-symbolic", "",
+                          "Aktuelle Session für später merken",
+                          lambda *_: self.merke_tab(self.tab()))
         foto = self.knopf("camera-photo-symbolic", "",
                           "Screenshot der aktuellen Session (Strg+Umschalt+S)",
                           lambda *_: self.screenshot())
@@ -479,7 +497,7 @@ class Fenster(Gtk.ApplicationWindow):
                                   "Wächter: Bescheid sagen, wenn etwas fertig ist "
                                   "oder auf dich wartet", menue=True)
         self.b_wache.set_popover(self.popover(self.fuelle_wache))
-        for b in (self.b_konto, self.b_modell, self.b_makro, self.b_wache, foto):
+        for b in (self.b_konto, self.b_modell, self.b_makro, self.b_wache, foto, merk):
             hb.pack_end(b)
 
         self.info = Gtk.InfoBar(show_close_button=True, no_show_all=True)
@@ -491,19 +509,38 @@ class Fenster(Gtk.ApplicationWindow):
         self.info.connect("response", self.info_antwort)
 
         self.suche = Gtk.SearchEntry(placeholder_text="Sessions suchen …")
-        self.suche.connect("search-changed", lambda *_: self.lb.invalidate_filter())
+        self.suche.connect("search-changed", lambda *_: (
+            self.lb.invalidate_filter(), self.lb_s.invalidate_filter()))
         self.lb = Gtk.ListBox(activate_on_single_click=False)
         self.lb.set_filter_func(self.filter)
         self.lb.connect("row-activated", lambda _l, r: self.oeffne(r.s))
         sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         sw.add(self.lb)
+        self.lb.connect("button-press-event", self.zeile_maus)
+        self.lb_s = Gtk.ListBox(activate_on_single_click=False)
+        self.lb_s.set_filter_func(self.filter)
+        self.lb_s.connect("row-activated", lambda _l, r: self.oeffne_spaeter(r.p))
+        self.lb_s.connect("button-press-event", self.zeile_maus)
+        leer = label("Noch nichts gemerkt.\n\nRechtsklick auf eine Session oder einen Tab "
+                     "→ „Für später merken“. Gemerkte Sessions werden nie automatisch "
+                     "gelöscht.", "klein", wrap=True, margin=12)
+        leer.show()
+        self.lb_s.set_placeholder(leer)
+        sw_s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        sw_s.add(self.lb_s)
+        self.stapel = Gtk.Stack()
+        self.stapel.add_titled(sw, "verlauf", "Verlauf")
+        self.stapel.add_titled(sw_s, "spaeter", "Für später")
+        schalter = Gtk.StackSwitcher(stack=self.stapel, homogeneous=True, margin_top=6,
+                                     margin_start=6, margin_end=6)
         self.seite = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.suche.set_margin_top(6)
+        self.seite.pack_start(schalter, False, False, 0)
+        self.zeige_spaeter()
         self.suche.set_margin_start(6)
         self.suche.set_margin_end(6)
         self.seite.pack_start(self.suche, False, False, 0)
-        self.seite.pack_start(sw, True, True, 0)
-        hinweis = label("Doppelklick öffnet die Session als Tab", "klein")
+        self.seite.pack_start(self.stapel, True, True, 0)
+        hinweis = label("Doppelklick öffnet, Rechtsklick zeigt mehr", "klein")
         hinweis.set_margin_start(8)
         hinweis.set_margin_bottom(4)
         self.seite.pack_start(hinweis, False, False, 0)
@@ -742,7 +779,7 @@ class Fenster(Gtk.ApplicationWindow):
                    "limit": t.limit}
                   for t in self.tabs() if t.sid],
             wache=self.wache,
-            aktiv=max(self.nb.get_current_page(), 0), makros=self.makros,
+            aktiv=max(self.nb.get_current_page(), 0), makros=self.makros, spaeter=self.spaeter,
             zeitplan=self.zeitplan, ausloeser=self.ausloeser,
             laeufe=self.laeufe, auto_weiter=self.auto_weiter, zoom=self.zoom, groesse=[b, h],
             breite=self.paned.get_position(),
@@ -775,6 +812,8 @@ class Fenster(Gtk.ApplicationWindow):
             text.append("Makros, die auf „fertig“ warten, lösen dann nicht aus.")
         if text and self.frage("Wirklich beenden?", "\n".join(text), "Beenden") != 0:
             return True
+        for p in self.spaeter:
+            self.sichere_spaeter(p, sofort=True)
         self.merke()
         self.beendet = True
         self.hide()
@@ -831,8 +870,13 @@ class Fenster(Gtk.ApplicationWindow):
     def lade_liste(self):
         if not self.lade and not self.beendet:
             self.lade = True
-            threading.Thread(target=lambda: GLib.idle_add(
-                self.zeige_liste, sitzungen.alle()), daemon=True).start()
+            gemerkt = list(self.spaeter)
+
+            def arbeit():
+                for p in gemerkt:
+                    self.sichere_spaeter(p)
+                GLib.idle_add(self.zeige_liste, sitzungen.alle())
+            threading.Thread(target=arbeit, daemon=True).start()
         return True
 
     def zeige_liste(self, liste):
@@ -870,14 +914,203 @@ class Fenster(Gtk.ApplicationWindow):
 
     def markiere_offene(self):
         offen = {t.sid for t in self.tabs()}
-        for r in self.lb.get_children():
+        for r in self.lb.get_children() + self.lb_s.get_children():
             c = r.titel.get_style_context()
             (c.add_class if r.s["id"] in offen else c.remove_class)("offen")
 
     def filter(self, r):
         q = self.suche.get_text().lower().split()
         heu = f"{r.s['titel']} {r.s['letzter']} {r.s['cwd']}".lower()
+        p = self.spaeter_von(r.s["id"])
+        if p:
+            heu += f" {p['name']} {p['notiz']}".lower()
         return all(w in heu for w in q)
+
+    # ---------- Für später ----------
+    def spaeter_von(self, sid):
+        return next((p for p in self.spaeter if sid and p["sid"] == sid), None)
+
+    def sichere_spaeter(self, p, sofort=False):
+        """Kopie auffrischen; läuft auch im Hintergrund-Thread. Gibt einen
+        Fehlertext zurück oder None."""
+        with self.sperre_spaeter:
+            if p not in self.spaeter and not sofort:
+                return None         # inzwischen erledigt
+            kopie = os.path.join(SPAETER, p["sid"], "verlauf.jsonl")
+            try:
+                # arbeitende Sessions wachsen ständig: höchstens alle 5 Minuten
+                if not sofort and time.time() - p.get("kopiert", 0) < 300 \
+                        and os.path.exists(kopie):
+                    return None
+                projekt = sitzungen.sichere(p["sid"], SPAETER)
+            except OSError as e:
+                return str(e)
+            if projekt:
+                p.update(projekt=projekt, kopiert=time.time())
+                return None
+            return None if os.path.exists(kopie) else "Die Session ist noch leer."
+
+    def merke_tab(self, t):
+        if not t:
+            return
+        if not t.sid or not sitzungen.transkript(t.sid):
+            self.melde("Diese Session ist noch leer, da gibt es nichts zu merken.")
+            return
+        self.spaeter_dialog({"id": t.sid, "cwd": t.cwd, "titel": t.titel}, t)
+
+    def spaeter_dialog(self, s, tab=None):
+        """Merken oder Eintrag bearbeiten."""
+        p = self.spaeter_von(s["id"])
+        tab = tab or next((t for t in self.tabs() if t.sid == s["id"]), None)
+        d = Gtk.Dialog(title="Gemerkte Session bearbeiten" if p else "Für später merken",
+                       transient_for=self, modal=True)
+        d.add_buttons("Abbrechen", Gtk.ResponseType.CANCEL,
+                      "Speichern" if p else "Merken", Gtk.ResponseType.OK)
+        d.set_default_response(Gtk.ResponseType.OK)
+        g = Gtk.Grid(row_spacing=10, column_spacing=10, margin=14)
+        d.get_content_area().add(g)
+        name = Gtk.Entry(text=p["name"] if p else s["titel"], hexpand=True,
+                         activates_default=True, width_chars=44)
+        tv = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False,
+                          left_margin=6, right_margin=6, top_margin=6)
+        tv.get_buffer().set_text(p["notiz"] if p else "")
+        sw = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN)
+        sw.set_size_request(-1, 80)
+        sw.add(tv)
+        zu = Gtk.CheckButton(label="Tab danach schließen", active=True)
+        for i, (l, w) in enumerate(((label("Name"), name), (label("Notiz"), sw),
+                                    (label(""), zu))):
+            g.attach(l, 0, i, 1, 1)
+            g.attach(w, 1, i, 1, 1)
+        g.attach(label("Notiz: z. B. wo es weitergehen soll. Darf leer bleiben.",
+                       "klein"), 1, 3, 1, 1)
+        d.show_all()
+        zu.set_visible(bool(tab) and not p)
+        b = tv.get_buffer()
+        ok = d.run() == Gtk.ResponseType.OK
+        neu = {"name": name.get_text().strip() or s["titel"],
+               "notiz": b.get_text(*b.get_bounds(), False).strip()}
+        schliessen = zu.get_active()
+        d.destroy()
+        if not ok:
+            self.fokus()
+            return
+        if p:
+            p.update(neu)
+        elif not self.merke_session(s, **neu):
+            return
+        self.merke()
+        self.zeige_spaeter()
+        if tab and not p and schliessen:
+            self.tab_schliessen(tab)
+        self.fokus()
+
+    def merke_session(self, s, name, notiz=""):
+        p = {"sid": s["id"], "cwd": s["cwd"], "name": name, "notiz": notiz,
+             "abgelegt": time.time()}
+        fehler = self.sichere_spaeter(p, sofort=True)
+        if fehler:
+            self.melde(f"Konnte die Session nicht merken: {fehler}", warnung=True)
+            return None
+        self.spaeter.append(p)
+        self.merke()
+        self.zeige_spaeter()
+        self.melde(f"„{name}“ liegt jetzt unter „Für später“.", "Anzeigen",
+                   lambda: (self.seite.show(),
+                            self.stapel.set_visible_child_name("spaeter")))
+        return p
+
+    def zeige_spaeter(self):
+        for r in self.lb_s.get_children():
+            self.lb_s.remove(r)
+        for p in sorted(self.spaeter, key=lambda p: -p["abgelegt"]):
+            r = Gtk.ListBoxRow()
+            r.p = p
+            r.s = {"id": p["sid"], "cwd": p["cwd"], "titel": p["name"], "letzter": ""}
+            h = Gtk.Box(margin=6, spacing=4)
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            r.titel = label(p["name"], "titel", ellipsize=Pango.EllipsizeMode.END)
+            v.pack_start(r.titel, False, False, 0)
+            if p["notiz"]:
+                v.pack_start(label(p["notiz"], wrap=True, lines=3,
+                                   ellipsize=Pango.EllipsizeMode.END), False, False, 0)
+            tag = dt.datetime.fromtimestamp(p["abgelegt"]).strftime("%d.%m.%Y %H:%M")
+            ort = os.path.basename(p["cwd"].rstrip("/")) or "/"
+            v.pack_start(label(f"abgelegt {tag} · {ort}", "klein",
+                               ellipsize=Pango.EllipsizeMode.END), False, False, 0)
+            h.pack_start(v, True, True, 0)
+            self.iconknopf(h, "object-select-symbolic", "Erledigt, von der Liste nehmen",
+                           lambda _b, p=p: self.spaeter_erledigt(p))
+            r.add(h)
+            r.set_tooltip_text("\n".join(filter(None, (p["name"], p["notiz"], p["cwd"]))))
+            self.lb_s.add(r)
+        self.lb_s.show_all()
+        n = len(self.spaeter)
+        self.stapel.child_set_property(self.stapel.get_child_by_name("spaeter"), "title",
+                                       f"Für später ({n})" if n else "Für später")
+        if hasattr(self, "nb"):
+            self.markiere_offene()
+
+    def oeffne_spaeter(self, p):
+        try:
+            da = sitzungen.stelle_wieder_her(p["sid"], p.get("projekt"), SPAETER)
+        except OSError as e:
+            self.melde(f"Session konnte nicht zurückgeholt werden: {e}", warnung=True)
+            return None
+        if not da:
+            self.melde("Von dieser Session gibt es weder Original noch Kopie.",
+                       warnung=True)
+            return None
+        return self.oeffne({"id": p["sid"], "cwd": p["cwd"], "titel": p["name"]})
+
+    def spaeter_erledigt(self, p):
+        if not sitzungen.transkript(p["sid"]) and self.frage(
+                "Endgültig löschen?", f"Claude hat das Original von „{p['name']}“ schon "
+                "gelöscht, hier liegt die letzte Kopie.", "Löschen") != 0:
+            return
+        with self.sperre_spaeter:
+            if p in self.spaeter:
+                self.spaeter.remove(p)
+            shutil.rmtree(os.path.join(SPAETER, p["sid"]), ignore_errors=True)
+        self.merke()
+        self.zeige_spaeter()
+
+        def zurueck():
+            if self.spaeter_von(p["sid"]):
+                return
+            if self.sichere_spaeter(p, sofort=True) is None:
+                self.spaeter.append(p)
+                self.merke()
+                self.zeige_spaeter()
+        if sitzungen.transkript(p["sid"]):
+            self.melde(f"„{p['name']}“ ist erledigt und steht nur noch im Verlauf.",
+                       "Rückgängig", zurueck)
+
+    def zeile_maus(self, lb, ev):
+        if ev.button != 3:
+            return False
+        r = lb.get_row_at_y(int(ev.y))
+        if not r:
+            return False
+        lb.select_row(r)
+        p = self.spaeter_von(r.s["id"])
+        oeffne = (lambda: self.oeffne_spaeter(p)) if p else (lambda: self.oeffne(r.s))
+        self.menue(ev, (("Öffnen", oeffne),
+                        ("Name und Notiz ändern …" if p else "Für später merken …",
+                         lambda: self.spaeter_dialog(r.s)),
+                        *((("Erledigt, von der Liste nehmen",
+                            lambda: self.spaeter_erledigt(p)),) if p else ())))
+        return True
+
+    def menue(self, ev, punkte):
+        m = Gtk.Menu()
+        for txt, akt in punkte:
+            i = Gtk.MenuItem(label=txt)
+            i.connect("activate", lambda _i, a=akt: a())
+            m.append(i)
+        m.show_all()
+        m.attach_to_widget(self)
+        m.popup_at_pointer(ev)
 
     # ---------- Modell ----------
     def zeige_modell(self):
