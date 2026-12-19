@@ -11,14 +11,17 @@ import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import konten  # noqa: E402
+import sprache  # noqa: E402
+from sprache import tr  # noqa: E402
 
 ORDNER = os.path.join(konten.BASIS, "steuerung")
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
+    sprache.lade()
+    ap = argparse.ArgumentParser(description=tr(__doc__),
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    u = ap.add_subparsers(dest="befehl", required=True, metavar="BEFEHL")
+    u = ap.add_subparsers(dest="befehl", required=True, metavar=tr("BEFEHL"))
 
     def neu(name, hilfe, *felder):
         p = u.add_parser(name, help=hilfe, description=hilfe)
@@ -26,30 +29,30 @@ def main():
             kw = {"action": "store_true"} if f == "--trotzdem" else {}
             p.add_argument(f, help=h, **kw)
         return p
-    tab = ("tab", "Nummer oder Teil des Namens")
-    neu("liste", "offene Tabs mit Zustand, geplante Makros, gespeicherte Makros")
-    neu("neu", "neue Session öffnen, erscheint von selbst auf dem Handy",
-        ("--name", "kurzer Name"), ("--ordner", "Arbeitsordner (sonst der Standardordner)"),
-        ("--auftrag", "erster Auftrag; '-' liest ihn von der Standardeingabe"),
-        ("--modell", "opus, sonnet, haiku oder fable"))
-    neu("zeige", "Zustand und letzte Antwort eines Tabs", tab)
-    p = neu("sende", "Nachricht an einen Tab schicken (wartet, bis er bereit ist)", tab)
-    p.add_argument("text", help="Nachricht; '-' liest sie von der Standardeingabe")
-    neu("stopp", "laufende Arbeit eines Tabs unterbrechen (Esc)", tab)
-    neu("schliesse", "Tab schließen, der Verlauf bleibt", tab,
-        ("--trotzdem", "auch wenn noch gearbeitet wird"))
-    neu("verlauf", "letzte Sessions, optional mit Suchwort").add_argument(
+    tab = ("tab", tr("Nummer oder Teil des Namens"))
+    neu("liste", tr("offene Tabs mit Zustand, geplante Makros, gespeicherte Makros"))
+    neu("neu", tr("neue Session öffnen, erscheint von selbst auf dem Handy"),
+        ("--name", tr("kurzer Name")), ("--ordner", tr("Arbeitsordner (sonst der Standardordner)")),
+        ("--auftrag", tr("erster Auftrag; '-' liest ihn von der Standardeingabe")),
+        ("--modell", tr("opus, sonnet, haiku oder fable")))
+    neu("zeige", tr("Zustand und letzte Antwort eines Tabs"), tab)
+    p = neu("sende", tr("Nachricht an einen Tab schicken (wartet, bis er bereit ist)"), tab)
+    p.add_argument("text", help=tr("Nachricht; '-' liest sie von der Standardeingabe"))
+    neu("stopp", tr("laufende Arbeit eines Tabs unterbrechen (Esc)"), tab)
+    neu("schliesse", tr("Tab schließen, der Verlauf bleibt"), tab,
+        ("--trotzdem", tr("auch wenn noch gearbeitet wird")))
+    neu("verlauf", tr("letzte Sessions, optional mit Suchwort")).add_argument(
         "suche", nargs="?", default="")
-    neu("spaeter", "gemerkte Sessions, optional mit Suchwort").add_argument(
+    neu("spaeter", tr("gemerkte Sessions, optional mit Suchwort")).add_argument(
         "suche", nargs="?", default="")
-    neu("oeffne", "alte oder gemerkte Session fortsetzen",
-        ("session", "Kennung aus verlauf/spaeter oder eindeutiger Teil des Namens"))
-    neu("merke", "Tab auf die Für-später-Liste setzen", tab,
-        ("--name", "Name"), ("--notiz", "wo es weitergeht"))
-    neu("makro", "gespeichertes Makro oder Kette starten",
-        ("makro", "Teil des Namens"), ("--tab", "Ziel (sonst neue Session)"))
-    neu("neustart", "Cockpit beenden und nach einer Minute neu starten; warnt, wenn noch "
-        "etwas läuft", ("--trotzdem", "Warnung übergehen"))
+    neu("oeffne", tr("alte oder gemerkte Session fortsetzen"),
+        ("session", tr("Kennung aus verlauf/spaeter oder eindeutiger Teil des Namens")))
+    neu("merke", tr("Tab auf die Für-später-Liste setzen"), tab,
+        ("--name", "Name"), ("--notiz", tr("wo es weitergeht")))
+    neu("makro", tr("gespeichertes Makro oder Kette starten"),
+        ("makro", tr("Teil des Namens")), ("--tab", tr("Ziel (sonst neue Session)")))
+    neu("neustart", tr("Cockpit beenden und nach einer Minute neu starten; warnt, wenn noch "
+        "etwas läuft"), ("--trotzdem", tr("Warnung übergehen")))
     b = {k: v for k, v in vars(ap.parse_args()).items() if v not in (None, False)}
     for k in ("auftrag", "text"):
         if b.get(k) == "-":
@@ -71,7 +74,7 @@ def main():
         os.unlink(ein)
     except FileNotFoundError:
         pass
-    print("Das Cockpit antwortet nicht. Läuft es, und ist es Version 0.7.0 oder neuer?")
+    print(tr("Das Cockpit antwortet nicht. Läuft es, und ist es Version 0.7.0 oder neuer?"))
     return 2
 
 

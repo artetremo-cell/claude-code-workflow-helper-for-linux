@@ -2,6 +2,7 @@
 import json, os, signal, subprocess, sys, tempfile, time
 D = os.path.dirname(os.path.abspath(__file__)); H = tempfile.mkdtemp(prefix="cockpit-"); R = os.path.dirname(D)
 os.environ.update(HOME=H, COCKPIT_CLAUDE=D + "/fake_claude.py", COCKPIT_ID="x.test.Neu" + str(os.getpid()), COCKPIT_PAUSE="2")
+os.environ.pop("LC_ALL", 0); os.environ.pop("LC_MESSAGES", 0); os.environ["LANG"] = "de_DE.UTF-8"
 os.makedirs(H + "/.claude"); os.makedirs(H + "/Ordner X")
 json.dump({"claudeAiOauth": {"accessToken": "a", "refreshToken": "ra", "accountUuid": "aaa", "subscriptionType": "pro"}}, open(H + "/.claude/.credentials.json", "w"))
 json.dump({"oauthAccount": {"accountUuid": "aaa", "emailAddress": "eins@x"}, "projects": {}}, open(H + "/.claude.json", "w"))

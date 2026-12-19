@@ -16,11 +16,12 @@ import shutil
 import tempfile
 import time
 
+from konten_pfad import BASIS
+from sprache import tr
+
 HOME = os.path.expanduser("~")
 CRED = os.path.join(HOME, ".claude", ".credentials.json")
 CONF = os.path.join(HOME, ".claude.json")
-BASIS = os.environ.get("COCKPIT_BASIS") or os.path.join(
-    HOME, ".config", "claude-cockpit")
 PROFILE = os.path.join(BASIS, "konten")
 LOGIN_TMP = os.path.join(BASIS, "login-tmp")
 
@@ -67,8 +68,8 @@ def sperre(pfad, warte=5.0, veraltet=15.0):
                     os.rmdir(lock)
                     continue
             if time.time() > ende:
-                raise KontoFehler("Claude schreibt gerade selbst in seine "
-                                  "Einstellungen – bitte gleich nochmal.")
+                raise KontoFehler(tr("Claude schreibt gerade selbst in seine "
+                                  "Einstellungen – bitte gleich nochmal."))
             time.sleep(0.05)
     try:
         yield
@@ -98,7 +99,7 @@ def _lies_login(cred, conf):
 
 def _profilpfad(uuid):
     if not uuid or not all(c.isalnum() or c == "-" for c in uuid):
-        raise KontoFehler("Ungültige Konto-Kennung")
+        raise KontoFehler(tr("Ungültige Konto-Kennung"))
     return os.path.join(PROFILE, uuid + ".json")
 
 
@@ -158,7 +159,7 @@ def umbenennen(uuid, name):
 
 def entfernen(uuid):
     if uuid == aktiv():
-        raise KontoFehler("Das aktive Konto kann nicht entfernt werden.")
+        raise KontoFehler(tr("Das aktive Konto kann nicht entfernt werden."))
     os.unlink(_profilpfad(uuid))
 
 
@@ -168,22 +169,22 @@ def wechsle(uuid):
         ziel = lies(_profilpfad(uuid))
         oauth, konto = ziel["oauth"], ziel["konto"]
     except (OSError, ValueError, KeyError) as e:
-        raise KontoFehler("Gespeicherter Login ist nicht lesbar.") from e
+        raise KontoFehler(tr("Gespeicherter Login ist nicht lesbar.")) from e
     ablauf = oauth.get("refreshTokenExpiresAt")
     if ablauf and ablauf / 1000 < time.time():
-        raise KontoFehler("Dieser Login ist abgelaufen – bitte neu anmelden.")
+        raise KontoFehler(tr("Dieser Login ist abgelaufen – bitte neu anmelden."))
     sichere_aktiven()
     with sperre(CONF):
         try:
             conf = lies(CONF)
         except (OSError, ValueError) as e:
-            raise KontoFehler("~/.claude.json ist nicht lesbar.") from e
+            raise KontoFehler(tr("~/.claude.json ist nicht lesbar.")) from e
         try:
             cred_alt = lies(CRED)
         except FileNotFoundError:
             cred_alt = {}
         except (OSError, ValueError) as e:
-            raise KontoFehler(".credentials.json ist nicht lesbar.") from e
+            raise KontoFehler(tr(".credentials.json ist nicht lesbar.")) from e
         schreibe(CRED, {**cred_alt, "claudeAiOauth": oauth})
         try:
             schreibe(CONF, {**conf, "oauthAccount": konto}, indent=2)
@@ -204,7 +205,7 @@ def login_uebernehmen():
     login = _lies_login(os.path.join(LOGIN_TMP, ".credentials.json"),
                         os.path.join(LOGIN_TMP, ".claude.json"))
     if not login:
-        raise KontoFehler("Anmeldung wurde nicht abgeschlossen.")
+        raise KontoFehler(tr("Anmeldung wurde nicht abgeschlossen."))
     bekannt = {k["uuid"] for k in liste()}
     uuid = _speichere(*login)
     login_aufraeumen()

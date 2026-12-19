@@ -25,8 +25,10 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import konten  # noqa: E402
 import protokoll  # noqa: E402
 import sitzungen  # noqa: E402
+import sprache  # noqa: E402
+from sprache import tr  # noqa: E402
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 HOME = os.path.expanduser("~")
 CLAUDE = os.environ.get("COCKPIT_CLAUDE") or os.path.join(HOME, ".local/bin/claude")
 if not os.path.exists(CLAUDE):
@@ -43,10 +45,10 @@ if "--ordner" in sys.argv[:-1]:
 ZENTRALE = "--zentrale" in sys.argv
 STEUERUNG = os.path.join(konten.BASIS, "steuerung")
 STEUERN = os.path.join(os.path.dirname(os.path.realpath(__file__)), "steuern.py")
-ZENTRALE_AUFTRAG = f"""Du bist die Zentrale des Claude-Cockpits, eines Programms, das auf diesem PC \
+ZENTRALE_AUFTRAG = """Du bist die Zentrale des Claude-Cockpits, eines Programms, das auf diesem PC \
 mehrere Claude-Code-Sessions in Tabs verwaltet. Der Nutzer schreibt dir meist vom Handy per Remote Control.
 Deine Aufgabe ist, das Cockpit für ihn zu bedienen. Dafür gibt es genau ein Werkzeug, das du mit Bash aufrufst:
-python3 {shlex.quote(STEUERN)} BEFEHL
+python3 {0} BEFEHL
 Alle Befehle zeigt es mit --help; ruf das einmal auf, bevor du es zum ersten Mal benutzt.
 - Größere Arbeit (programmieren, recherchieren, prüfen) machst du nicht selbst, sondern öffnest dafür eine neue
   Session mit 'neu' und gibst den Auftrag vollständig und möglichst wörtlich weiter. Sie erscheint von selbst auf dem
@@ -109,17 +111,17 @@ def wann(ts):
     t, h = dt.datetime.fromtimestamp(ts), dt.date.today()
     tage = (h - t.date()).days
     if tage == 0:
-        return t.strftime("heute %H:%M")
+        return t.strftime(tr("heute %H:%M"))
     if tage == 1:
-        return t.strftime("gestern %H:%M")
-    return t.strftime("%d.%m. %H:%M")
+        return t.strftime(tr("gestern %H:%M"))
+    return t.strftime(tr("%d.%m. %H:%M"))
 
 
 def dauer(s):
     s = max(int(s), 0)
     if s >= 3600:
-        return f"{s // 3600} Std {s % 3600 // 60} Min"
-    return f"{s // 60}:{s % 60:02d} Min"
+        return tr("{0} Std {1} Min", s // 3600, s % 3600 // 60)
+    return tr("{0}:{1:02d} Min", s // 60, s % 60)
 
 
 def label(text, klasse=None, **kw):
@@ -140,7 +142,7 @@ class Tab(Gtk.Box):
         self.ohne_rc_seit = None
         self.neustarts = 0
         self.f, self.cwd, self.sid, self.modell = fenster, cwd, sid, modell
-        self.titel = titel or "Neue Session"
+        self.titel = titel or tr("Neue Session")
         self.pid, self.status, self.seit = None, "start", time.time()
         self.schliessen = False   # Tab nach Prozessende entfernen
         self.geparkt = False      # Prozess für den Kontowechsel beendet
@@ -186,12 +188,13 @@ class Tab(Gtk.Box):
                               max_width_chars=24, xalign=0)
         zu = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
         zu.set_relief(Gtk.ReliefStyle.NONE)
-        zu.set_tooltip_text("Tab schließen (Session bleibt in der Liste)")
+        zu.set_tooltip_text(tr("Tab schließen (Session bleibt in der Liste)"))
         zu.connect("clicked", lambda *_: self.f.tab_schliessen(self))
         if zentrale:
             zu = Gtk.Button.new_from_icon_name("view-conceal-symbolic", Gtk.IconSize.MENU)
             zu.set_relief(Gtk.ReliefStyle.NONE)
-            zu.set_tooltip_text("Tab verstecken (läuft weiter, zurück über den Handy-Knopf)")
+            zu.set_tooltip_text(tr("Tab verstecken (läuft weiter, zurück über den "
+                                   "Handy-Knopf)"))
             zu.connect("clicked", lambda *_: self.f.verstecke_zentrale(True))
         for w in (self.punkt, self.name, zu):
             kopf.pack_start(w, False, False, 0)
@@ -204,12 +207,12 @@ class Tab(Gtk.Box):
             return False
         if self.zentrale:
             self.f.menue(ev, (
-                ("Tab verstecken", lambda: self.f.verstecke_zentrale(True)),
-                ("Zurücksetzen (frisch anfangen)", self.beende)))
+                (tr("Tab verstecken"), lambda: self.f.verstecke_zentrale(True)),
+                (tr("Zurücksetzen (frisch anfangen)"), self.beende)))
             return True
         self.f.menue(ev, (
-            ("Für später merken …", lambda: self.f.merke_tab(self)),
-            ("Tab schließen", lambda: self.f.tab_schliessen(self))))
+            (tr("Für später merken …"), lambda: self.f.merke_tab(self)),
+            (tr("Tab schließen"), lambda: self.f.tab_schliessen(self))))
         return True
 
     def zeige_kopf(self):
@@ -217,14 +220,15 @@ class Tab(Gtk.Box):
         self.punkt.set_markup(f'<span foreground="{farbe}">●</span>')
         name = GLib.markup_escape_text(self.titel)
         self.name.set_markup(f"<b>{name}</b>" if self.neu else name)
-        self.kopf.set_tooltip_text(f"{self.titel}\n{txt}\n{self.cwd}")
+        self.kopf.set_tooltip_text(f"{self.titel}\n{tr(txt)}\n{self.cwd}")
 
     def starte(self):
         argv = [CLAUDE]
         if self.zentrale:       # fängt immer frisch an
             self.sid = self.limit = self.ohne_rc_seit = None
-            argv += ["--remote-control", "Zentrale", "--name", "Zentrale", "--append-system-prompt",
-                     ZENTRALE_AUFTRAG, "--allowedTools",
+            argv += ["--remote-control", tr("Zentrale"), "--name", tr("Zentrale"),
+                     "--append-system-prompt",
+                     tr(ZENTRALE_AUFTRAG, shlex.quote(STEUERN)), "--allowedTools",
                      f"Bash(python3 {shlex.quote(STEUERN)} *)"]
         elif self.fern:
             # --name: sonst benennt Claude die Session nach kurzer Zeit selbst um
@@ -251,8 +255,8 @@ class Tab(Gtk.Box):
     def gestartet(self, _t, pid, fehler):
         if fehler or pid <= 0:
             self.status = "ende"
-            self.t.feed(f"\r\nClaude ließ sich nicht starten: "
-                        f"{fehler.message if fehler else '?'}\r\n".encode())
+            self.t.feed(tr("\r\nClaude ließ sich nicht starten: {0}\r\n",
+                           fehler.message if fehler else '?').encode())
             self.zeige_kopf()
             return
         self.pid = pid
@@ -280,8 +284,8 @@ class Tab(Gtk.Box):
         elif self.schliessen or (code == 0 and time.time() - self.seit > 3):
             self.f.tab_entfernen(self)
         else:
-            self.t.feed("\r\n\x1b[1m— Claude wurde beendet. Enter = diese Session "
-                        "neu starten —\x1b[0m\r\n".encode())
+            self.t.feed(tr("\r\n\x1b[1m— Claude wurde beendet. Enter = diese Session "
+                        "neu starten —\x1b[0m\r\n").encode())
 
     def neu_anlaufen(self):
         if not self.pid and self.status == "ende" and not self.schliessen \
@@ -325,8 +329,8 @@ class Tab(Gtk.Box):
                 if e and e["art"] == "limit" and e["reset"] > time.time():
                     self.limit_merken(e)
             if self.status == "waiting":
-                self.f.waechter(self, "frage", GRUND.get(
-                    d.get("waitingFor"), "Claude wartet auf deine Antwort"))
+                self.f.waechter(self, "frage", tr(GRUND.get(
+                    d.get("waitingFor"), "Claude wartet auf deine Antwort")))
             else:
                 if alt[0] == "waiting":
                     self.gesehen()
@@ -338,7 +342,7 @@ class Tab(Gtk.Box):
             self.fertig_ab = None
             self.abgeschlossen()
         gemerkt = self.f.spaeter_von(self.sid)
-        self.titel = ((self.zentrale and "Zentrale") or (gemerkt and gemerkt["name"])
+        self.titel = ((self.zentrale and tr("Zentrale")) or (gemerkt and gemerkt["name"])
                       or d.get("name") or self.titel)
         if self.status in ("idle", "shell"):
             self.bereit_seit = self.bereit_seit or time.time()
@@ -357,18 +361,18 @@ class Tab(Gtk.Box):
         if e and e["art"] == "limit":
             self.limit_merken(e)
             uhr = dt.datetime.fromtimestamp(self.limit["reset"]).strftime("%H:%M")
-            self.f.waechter(self, "frage", f"Limit erreicht, wieder frei ab {uhr} Uhr")
+            self.f.waechter(self, "frage", tr("Limit erreicht, wieder frei ab {0} Uhr", uhr))
         elif e:
             if lauf:
                 self.f.lauf_anhalten(self, e["text"])
             if e["art"] == "fehler":
-                self.f.waechter(self, "frage", "Mit Fehler abgebrochen")
+                self.f.waechter(self, "frage", tr("Mit Fehler abgebrochen"))
         elif self.status == "shell":
             if not lauf:
                 self.f.waechter(self, "fertig",
-                                "Zwischenstand da, im Hintergrund läuft noch etwas")
+                                tr("Zwischenstand da, im Hintergrund läuft noch etwas"))
         elif not lauf:      # Ketten melden sich selbst, wenn sie durch sind
-            self.f.waechter(self, "fertig", "Claude ist fertig")
+            self.f.waechter(self, "fertig", tr("Claude ist fertig"))
             self.f.loese_aus(self)
 
     def limit_merken(self, e):
@@ -439,9 +443,9 @@ class Tab(Gtk.Box):
         if ev.button == 3:
             m = Gtk.Menu()
             for txt, akt, an in (
-                    ("Kopieren", self.kopieren, self.t.get_has_selection()),
-                    ("Einfügen", self.t.paste_clipboard, True),
-                    ("Alles markieren", self.t.select_all, True)):
+                    (tr("Kopieren"), self.kopieren, self.t.get_has_selection()),
+                    (tr("Einfügen"), self.t.paste_clipboard, True),
+                    (tr("Alles markieren"), self.t.select_all, True)):
                 i = Gtk.MenuItem(label=txt, sensitive=an)
                 i.connect("activate", lambda _i, a=akt: a())
                 m.append(i)
@@ -471,6 +475,7 @@ class Fenster(Gtk.ApplicationWindow):
         except (OSError, ValueError):
             z = {}
         self.z = z if isinstance(z, dict) else {}
+        sprache.lade(self.z)
         self.makros = self.z.get("makros", [])
         self.spaeter = self.z.get("spaeter", [])   # gemerkte Sessions
         self.wache = {"fertig": True, "frage": True, "ton": True,
@@ -528,8 +533,9 @@ class Fenster(Gtk.ApplicationWindow):
         self.hole_neue_makros()
         self.lade_liste()
         if verpasst:
-            self.melde(f"{len(verpasst)} geplante(s) Makro(s) verpasst, weil das "
-                       "Cockpit zu war – siehe „Makros“.", warnung=True)
+            self.melde(tr("{0} geplante(s) Makro(s) verpasst, weil das Cockpit zu war – "
+                          "siehe „Makros“.",
+                          len(verpasst)), warnung=True)
         GLib.timeout_add(1000, self.takt)
         GLib.timeout_add_seconds(20, self.takt_konto)
         GLib.timeout_add_seconds(15, self.lade_liste)
@@ -554,38 +560,42 @@ class Fenster(Gtk.ApplicationWindow):
         hb = Gtk.HeaderBar(show_close_button=True, title="Claude-Cockpit")
         self.set_titlebar(hb)
         hb.pack_start(self.knopf("sidebar-show-symbolic", "",
-                                 "Session-Liste ein/aus (F9)",
+                                 tr("Session-Liste ein/aus (F9)"),
                                  lambda *_: self.leiste_umschalten()))
-        hb.pack_start(self.knopf("tab-new-symbolic", "Neu",
-                                 "Neue Session im Standardordner (Strg+Umschalt+T)",
+        hb.pack_start(self.knopf("tab-new-symbolic", tr("Neu"),
+                                 tr("Neue Session im Standardordner (Strg+Umschalt+T)"),
                                  lambda *_: self.neuer_tab()))
         hb.pack_start(self.knopf("folder-open-symbolic", "",
-                                 "Neue Session in einem anderen Ordner",
+                                 tr("Neue Session in einem anderen Ordner"),
                                  lambda *_: self.ordner_waehlen()))
-        self.b_konto = self.knopf("avatar-default-symbolic", "Konto",
-                                  "Konto wechseln oder hinzufügen", menue=True)
+        self.b_konto = self.knopf("avatar-default-symbolic", tr("Konto"),
+                                  tr("Konto wechseln oder hinzufügen"), menue=True)
         self.b_konto.set_popover(self.popover(self.fuelle_konten))
-        self.b_modell = self.knopf("applications-science-symbolic", "Modell",
-                                   "Modell der aktuellen Session wechseln", menue=True)
+        self.b_modell = self.knopf("applications-science-symbolic", tr("Modell"),
+                                   tr("Modell der aktuellen Session wechseln"), menue=True)
         self.b_modell.set_popover(self.popover(self.fuelle_modelle))
-        self.b_makro = self.knopf("alarm-symbolic", "Makros",
-                                  "Makros erstellen, starten und planen", menue=True)
+        self.b_makro = self.knopf("alarm-symbolic", tr("Makros"),
+                                  tr("Makros erstellen, starten und planen"), menue=True)
         self.b_makro.set_popover(self.popover(self.fuelle_makros))
         self.b_handy = self.knopf("phone-symbolic", "",
-                                  "Zentrale: Cockpit vom Handy aus bedienen", menue=True)
+                                  tr("Zentrale: Cockpit vom Handy aus bedienen"), menue=True)
         self.b_handy.set_popover(self.popover(self.fuelle_zentrale))
         merk = self.knopf("bookmark-new-symbolic", "",
-                          "Aktuelle Session für später merken",
+                          tr("Aktuelle Session für später merken"),
                           lambda *_: self.merke_tab(self.tab()))
         foto = self.knopf("camera-photo-symbolic", "",
-                          "Screenshot der aktuellen Session (Strg+Umschalt+S)",
+                          tr("Screenshot der aktuellen Session (Strg+Umschalt+S)"),
                           lambda *_: self.screenshot())
         self.b_wache = self.knopf("preferences-system-notifications-symbolic", "",
-                                  "Wächter: Bescheid sagen, wenn etwas fertig ist "
-                                  "oder auf dich wartet", menue=True)
+                                  tr("Wächter: Bescheid sagen, wenn etwas fertig ist "
+                                  "oder auf dich wartet"), menue=True)
         self.b_wache.set_popover(self.popover(self.fuelle_wache))
-        for b in (self.b_konto, self.b_modell, self.b_makro, self.b_wache, self.b_handy,
-                  foto, merk):
+        self.b_sprache = self.knopf("preferences-desktop-locale-symbolic", "DE",
+                                    tr("Switch to English"),
+                                    lambda *_: self.wechsle_sprache())
+        self.b_sprache.text.set_text(sprache.aktuell.upper())
+        for b in (self.b_sprache, self.b_konto, self.b_modell, self.b_makro,
+                  self.b_wache, self.b_handy, foto, merk):
             hb.pack_end(b)
 
         self.info = Gtk.InfoBar(show_close_button=True, no_show_all=True)
@@ -596,7 +606,7 @@ class Fenster(Gtk.ApplicationWindow):
         self.info_aktion = None
         self.info.connect("response", self.info_antwort)
 
-        self.suche = Gtk.SearchEntry(placeholder_text="Sessions suchen …")
+        self.suche = Gtk.SearchEntry(placeholder_text=tr("Sessions suchen …"))
         self.suche.connect("search-changed", lambda *_: (
             self.lb.invalidate_filter(), self.lb_s.invalidate_filter()))
         self.lb = Gtk.ListBox(activate_on_single_click=False)
@@ -609,16 +619,16 @@ class Fenster(Gtk.ApplicationWindow):
         self.lb_s.set_filter_func(self.filter)
         self.lb_s.connect("row-activated", lambda _l, r: self.oeffne_spaeter(r.p))
         self.lb_s.connect("button-press-event", self.zeile_maus)
-        leer = label("Noch nichts gemerkt.\n\nRechtsklick auf eine Session oder einen Tab "
+        leer = label(tr("Noch nichts gemerkt.\n\nRechtsklick auf eine Session oder einen Tab "
                      "→ „Für später merken“. Gemerkte Sessions werden nie automatisch "
-                     "gelöscht.", "klein", wrap=True, margin=12)
+                     "gelöscht."), "klein", wrap=True, margin=12)
         leer.show()
         self.lb_s.set_placeholder(leer)
         sw_s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         sw_s.add(self.lb_s)
         self.stapel = Gtk.Stack()
-        self.stapel.add_titled(sw, "verlauf", "Verlauf")
-        self.stapel.add_titled(sw_s, "spaeter", "Für später")
+        self.stapel.add_titled(sw, "verlauf", tr("Verlauf"))
+        self.stapel.add_titled(sw_s, "spaeter", tr("Für später"))
         schalter = Gtk.StackSwitcher(stack=self.stapel, homogeneous=True, margin_top=6,
                                      margin_start=6, margin_end=6)
         self.seite = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -628,7 +638,7 @@ class Fenster(Gtk.ApplicationWindow):
         self.suche.set_margin_end(6)
         self.seite.pack_start(self.suche, False, False, 0)
         self.seite.pack_start(self.stapel, True, True, 0)
-        hinweis = label("Doppelklick öffnet, Rechtsklick zeigt mehr", "klein")
+        hinweis = label(tr("Doppelklick öffnet, Rechtsklick zeigt mehr"), "klein")
         hinweis.set_margin_start(8)
         hinweis.set_margin_bottom(4)
         self.seite.pack_start(hinweis, False, False, 0)
@@ -650,16 +660,52 @@ class Fenster(Gtk.ApplicationWindow):
         box.pack_start(self.status, False, False, 0)
         self.add(box)
 
+    def wechsle_sprache(self):
+        """Läuft im Betrieb, keine Session wird angefasst. Das Claude der Zentrale
+        bekommt die neue Sprache beim nächsten Start."""
+        sprache.setze("en" if sprache.aktuell == "de" else "de")
+        self.z["sprache"] = sprache.aktuell
+        self.info.hide()
+
+        def um(w):
+            tip = w.get_tooltip_text()
+            if tip:
+                w.set_tooltip_text(sprache.wechsle_text(tip))
+            if isinstance(w, Gtk.Label):
+                w.set_text(sprache.wechsle_text(w.get_text()))
+            elif isinstance(w, Gtk.Entry):
+                w.set_placeholder_text(sprache.wechsle_text(w.get_placeholder_text() or ""))
+            elif isinstance(w, (Gtk.ListBoxRow, Tab)):
+                return          # Namen von Sessions, kommen unten neu
+            if isinstance(w, Gtk.Container):
+                w.forall(um)
+        um(self.get_titlebar())
+        um(self.get_child())
+        self.b_sprache.text.set_text(sprache.aktuell.upper())
+        self.stapel.child_set_property(self.stapel.get_child_by_name("verlauf"), "title",
+                                       tr("Verlauf"))
+        for t in self.tabs():
+            if t.zentrale:
+                t.titel = tr("Zentrale")
+            t.zeige_kopf()
+        liste, self.gespeichert = self.gespeichert, []
+        self.zeige_liste(liste)
+        self.zeige_spaeter()
+        self.takt_konto()
+        self.zeige_status()
+        self.merke()
+        self.fokus()
+
     def baue_plus(self):
         """Kleine Karte hinter dem letzten Tab. Ihre Seite sieht man nur, wenn sonst
         kein Tab sichtbar ist."""
         self.plus = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
-        self.plus.add(self.knopf("tab-new-symbolic", "Neue Session", "Neue Session öffnen",
+        self.plus.add(self.knopf("tab-new-symbolic", tr("Neue Session"), tr("Neue Session öffnen"),
                                  lambda *_: self.neuer_tab()))
         kopf = Gtk.EventBox(visible_window=False)
         kopf.get_style_context().add_class("plus")
-        kopf.set_tooltip_text("Neue Session (Strg+Umschalt+T)\n"
-                              "Rechtsklick: in einem anderen Ordner")
+        kopf.set_tooltip_text(tr("Neue Session (Strg+Umschalt+T)\n"
+                              "Rechtsklick: in einem anderen Ordner"))
         kopf.add(Gtk.Image.new_from_icon_name("list-add-symbolic", Gtk.IconSize.MENU))
         kopf.connect("button-press-event", self.plus_maus)
         self.plus.show_all()
@@ -670,8 +716,8 @@ class Fenster(Gtk.ApplicationWindow):
         if ev.type == Gdk.EventType.BUTTON_PRESS and ev.button == 1:
             self.neuer_tab()
         elif ev.type == Gdk.EventType.BUTTON_PRESS and ev.button == 3:
-            self.menue(ev, (("Neue Session", self.neuer_tab),
-                            ("Neue Session in anderem Ordner …", self.ordner_waehlen)))
+            self.menue(ev, ((tr("Neue Session"), self.neuer_tab),
+                            (tr("Neue Session in anderem Ordner …"), self.ordner_waehlen)))
         return True
 
     def seite_gewechselt(self, _nb, seite, _nr):
@@ -742,7 +788,7 @@ class Fenster(Gtk.ApplicationWindow):
         d = Gtk.MessageDialog(transient_for=self, modal=True, text=titel,
                               secondary_text=text,
                               message_type=Gtk.MessageType.QUESTION)
-        d.add_button("Abbrechen", Gtk.ResponseType.CANCEL)
+        d.add_button(tr("Abbrechen"), Gtk.ResponseType.CANCEL)
         for i, k in enumerate(knoepfe):
             d.add_button(k, i)
         d.set_default_response(Gtk.ResponseType.CANCEL)
@@ -781,7 +827,7 @@ class Fenster(Gtk.ApplicationWindow):
     def neuer_tab(self, cwd=None, sid=None, titel=None, modell=None, merken=True,
                   fern=None, vorn=True):
         if self.wechsel:
-            self.melde("Kontowechsel läuft gerade – gleich nochmal.")
+            self.melde(tr("Kontowechsel läuft gerade – gleich nochmal."))
             return None
         t = Tab(self, cwd or STANDARD_ORDNER, sid, titel, modell, fern=fern)
         i = self.nb.insert_page(t, t.kopf, self.nb.page_num(self.plus))
@@ -796,11 +842,11 @@ class Fenster(Gtk.ApplicationWindow):
         return t
 
     def ordner_waehlen(self):
-        d = Gtk.FileChooserDialog(title="Ordner für die neue Session",
+        d = Gtk.FileChooserDialog(title=tr("Ordner für die neue Session"),
                                   transient_for=self,
                                   action=Gtk.FileChooserAction.SELECT_FOLDER)
-        d.add_buttons("Abbrechen", Gtk.ResponseType.CANCEL,
-                      "Öffnen", Gtk.ResponseType.OK)
+        d.add_buttons(tr("Abbrechen"), Gtk.ResponseType.CANCEL,
+                      tr("Öffnen"), Gtk.ResponseType.OK)
         d.set_current_folder(self.z.get("letzter_ordner") or STANDARD_ORDNER)
         ordner = d.get_filename() if d.run() == Gtk.ResponseType.OK else None
         d.destroy()
@@ -815,10 +861,10 @@ class Fenster(Gtk.ApplicationWindow):
                 self.fokus()
                 return t
         if any(d["sessionId"] == s["id"] for d in sitzungen.laufende().values()):
-            if self.frage("Diese Session ist noch woanders offen",
-                          "Sie läuft gerade in einem anderen Fenster. Am besten dort "
+            if self.frage(tr("Diese Session ist noch woanders offen"),
+                          tr("Sie läuft gerade in einem anderen Fenster. Am besten dort "
                           "erst schließen – zwei Fenster in derselben Session bringen "
-                          "den Verlauf durcheinander.", "Trotzdem öffnen") != 0:
+                          "den Verlauf durcheinander."), tr("Trotzdem öffnen")) != 0:
                 return None
         return self.neuer_tab(s["cwd"], s["id"], s["titel"])
 
@@ -826,9 +872,10 @@ class Fenster(Gtk.ApplicationWindow):
         if t.zentrale and self.zentrale_an():
             return
         if not t.zentrale and t.status in ("busy", "shell") and self.frage(
-                "Session arbeitet noch", f"„{t.titel}“ ist noch nicht fertig. "
-                "Beim Schließen wird die laufende Aufgabe abgebrochen.",
-                "Trotzdem schließen") != 0:
+                tr("Session arbeitet noch"),
+                tr("„{0}“ ist noch nicht fertig. Beim Schließen wird die laufende "
+                   "Aufgabe abgebrochen.", t.titel),
+                tr("Trotzdem schließen")) != 0:
             return
         t.schliessen = True
         if not t.pid:
@@ -858,16 +905,16 @@ class Fenster(Gtk.ApplicationWindow):
 
     # ---------- Wächter ----------
     def fuelle_wache(self, box, _pop):
-        box.pack_start(label("Wächter: sag mir Bescheid, wenn …", "titel"),
+        box.pack_start(label(tr("Wächter: sag mir Bescheid, wenn …"), "titel"),
                        False, False, 2)
-        for k, txt in (("fertig", "Claude fertig ist"),
-                       ("frage", "Claude etwas von mir braucht"),
-                       ("ton", "… und zwar mit Ton")):
+        for k, txt in (("fertig", tr("Claude fertig ist")),
+                       ("frage", tr("Claude etwas von mir braucht")),
+                       ("ton", tr("… und zwar mit Ton"))):
             c = Gtk.CheckButton(label=txt, active=self.wache[k])
             c.connect("toggled", lambda c, k=k: (
                 self.wache.update({k: c.get_active()}), self.merke()))
             box.pack_start(c, False, False, 0)
-        box.pack_start(label("Den Tab, den du gerade ansiehst, meldet er nicht.",
+        box.pack_start(label(tr("Den Tab, den du gerade ansiehst, meldet er nicht."),
                              "klein"), False, False, 2)
 
     def waechter(self, t, art, text):
@@ -885,11 +932,11 @@ class Fenster(Gtk.ApplicationWindow):
         # Rückfragen bleiben stehen, "fertig" verschwindet von selbst
         n.set_urgency(Notify.Urgency.CRITICAL if art == "frage"
                       else Notify.Urgency.NORMAL)
-        n.add_action("default", "Anzeigen", lambda *_: self.zeige_tab(t))
+        n.add_action("default", tr("Anzeigen"), lambda *_: self.zeige_tab(t))
         try:
             n.show()
         except GLib.Error as e:
-            print("Meldung nicht möglich:", e.message, file=sys.stderr)
+            print(tr("Meldung nicht möglich:"), e.message, file=sys.stderr)
         if self.wache["ton"]:
             datei = TON + ("window-question.oga" if art == "frage" else "complete.oga")
             try:
@@ -934,30 +981,30 @@ class Fenster(Gtk.ApplicationWindow):
         try:
             konten.schreibe(ZUSTAND, self.z, indent=1)
         except OSError as e:
-            self.melde(f"Zustand konnte nicht gespeichert werden: {e}", warnung=True)
+            self.melde(tr("Zustand konnte nicht gespeichert werden: {0}", e), warnung=True)
 
     def beenden(self):
         if self.beendet:
             return True
         if self.wechsel:
-            self.melde("Kontowechsel läuft gerade – einen Moment noch.")
+            self.melde(tr("Kontowechsel läuft gerade – einen Moment noch."))
             return True
         arbeit = [t.titel for t in self.tabs() if t.status in ("busy", "shell")]
         plan = [p for p in self.zeitplan if not p.get("verpasst")]
         text = []
         if arbeit:
-            text.append("Arbeitet noch: " + ", ".join(arbeit))
+            text.append(tr("Arbeitet noch: ") + ", ".join(arbeit))
         if plan:
-            text.append(f"{len(plan)} geplante(s) Makro(s) starten nur, wenn das "
-                        "Cockpit offen ist.")
+            text.append(tr("{0} geplante(s) Makro(s) starten nur, wenn das Cockpit offen ist.",
+                           len(plan)))
         if any(not l.get("pause") for l in self.laeufe):
-            text.append("Eine Kette läuft noch; sie hält an und lässt sich beim "
-                        "nächsten Start fortsetzen.")
+            text.append(tr("Eine Kette läuft noch; sie hält an und lässt sich beim "
+                        "nächsten Start fortsetzen."))
         if any(t.limit for t in self.tabs()) and self.auto_weiter:
-            text.append("Nach dem Limit geht es nur weiter, wenn das Cockpit offen ist.")
+            text.append(tr("Nach dem Limit geht es nur weiter, wenn das Cockpit offen ist."))
         if self.ausloeser and arbeit:
-            text.append("Makros, die auf „fertig“ warten, lösen dann nicht aus.")
-        if text and self.frage("Wirklich beenden?", "\n".join(text), "Beenden") != 0:
+            text.append(tr("Makros, die auf „fertig“ warten, lösen dann nicht aus."))
+        if text and self.frage(tr("Wirklich beenden?"), "\n".join(text), tr("Beenden")) != 0:
             return True
         return self.schluss()
 
@@ -1033,7 +1080,7 @@ class Fenster(Gtk.ApplicationWindow):
                         try:
                             protokoll.raeume_auf(behalten)
                         except OSError as e:
-                            print("Zentrale-Protokoll:", e, file=sys.stderr)
+                            print(tr("Zentrale-Protokoll:"), e, file=sys.stderr)
                         zentrale = set(protokoll.gemerkte())
                     liste = [s for s in sitzungen.alle() if s["id"] not in zentrale]
                 finally:
@@ -1063,7 +1110,8 @@ class Fenster(Gtk.ApplicationWindow):
                 v.pack_start(label(" · ".join(filter(None, (
                     wann(s["zeit"]), ort, modell))), "klein"), False, False, 0)
                 r.add(v)
-                r.set_tooltip_text(f"{s['titel']}\n\nZuletzt: {s['letzter']}\n{s['cwd']}")
+                r.set_tooltip_text(tr("{0}\n\nZuletzt: {1}\n{2}",
+                                      s['titel'], s['letzter'], s['cwd']))
                 self.lb.add(r)
                 if s["id"] == gewaehlt:
                     self.lb.select_row(r)
@@ -1110,14 +1158,14 @@ class Fenster(Gtk.ApplicationWindow):
             if projekt:
                 p.update(projekt=projekt, kopiert=time.time())
                 return None
-            return None if os.path.exists(kopie) else "Die Session ist noch leer."
+            return None if os.path.exists(kopie) else tr("Die Session ist noch leer.")
 
     def merke_tab(self, t):
         if not t:
             return
         if t.zentrale or not t.sid or not sitzungen.transkript(t.sid):
-            self.melde("Die Zentrale lässt sich nicht merken." if t.zentrale else
-                       "Diese Session ist noch leer, da gibt es nichts zu merken.")
+            self.melde(tr("Die Zentrale lässt sich nicht merken.") if t.zentrale else
+                       tr("Diese Session ist noch leer, da gibt es nichts zu merken."))
             return
         self.spaeter_dialog({"id": t.sid, "cwd": t.cwd, "titel": t.titel}, t)
 
@@ -1125,10 +1173,11 @@ class Fenster(Gtk.ApplicationWindow):
         """Merken oder Eintrag bearbeiten."""
         p = self.spaeter_von(s["id"])
         tab = tab or next((t for t in self.tabs() if t.sid == s["id"]), None)
-        d = Gtk.Dialog(title="Gemerkte Session bearbeiten" if p else "Für später merken",
+        d = Gtk.Dialog(title=tr("Gemerkte Session "
+                                "bearbeiten") if p else tr("Für später merken"),
                        transient_for=self, modal=True)
-        d.add_buttons("Abbrechen", Gtk.ResponseType.CANCEL,
-                      "Speichern" if p else "Merken", Gtk.ResponseType.OK)
+        d.add_buttons(tr("Abbrechen"), Gtk.ResponseType.CANCEL,
+                      tr("Speichern") if p else tr("Merken"), Gtk.ResponseType.OK)
         d.set_default_response(Gtk.ResponseType.OK)
         g = Gtk.Grid(row_spacing=10, column_spacing=10, margin=14)
         d.get_content_area().add(g)
@@ -1140,12 +1189,12 @@ class Fenster(Gtk.ApplicationWindow):
         sw = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN)
         sw.set_size_request(-1, 80)
         sw.add(tv)
-        zu = Gtk.CheckButton(label="Tab danach schließen", active=True)
-        for i, (l, w) in enumerate(((label("Name"), name), (label("Notiz"), sw),
+        zu = Gtk.CheckButton(label=tr("Tab danach schließen"), active=True)
+        for i, (l, w) in enumerate(((label("Name"), name), (label(tr("Notiz")), sw),
                                     (label(""), zu))):
             g.attach(l, 0, i, 1, 1)
             g.attach(w, 1, i, 1, 1)
-        g.attach(label("Notiz: z. B. wo es weitergehen soll. Darf leer bleiben.",
+        g.attach(label(tr("Notiz: z. B. wo es weitergehen soll. Darf leer bleiben."),
                        "klein"), 1, 3, 1, 1)
         d.show_all()
         zu.set_visible(bool(tab) and not p)
@@ -1173,12 +1222,12 @@ class Fenster(Gtk.ApplicationWindow):
              "abgelegt": time.time()}
         fehler = self.sichere_spaeter(p, sofort=True)
         if fehler:
-            self.melde(f"Konnte die Session nicht merken: {fehler}", warnung=True)
+            self.melde(tr("Konnte die Session nicht merken: {0}", fehler), warnung=True)
             return None
         self.spaeter.append(p)
         self.merke()
         self.zeige_spaeter()
-        self.melde(f"„{name}“ liegt jetzt unter „Für später“.", "Anzeigen",
+        self.melde(tr("„{0}“ liegt jetzt unter „Für später“.", name), tr("Anzeigen"),
                    lambda: (self.seite.show(),
                             self.stapel.set_visible_child_name("spaeter")))
         return p
@@ -1197,12 +1246,12 @@ class Fenster(Gtk.ApplicationWindow):
             if p["notiz"]:
                 v.pack_start(label(p["notiz"], wrap=True, lines=3,
                                    ellipsize=Pango.EllipsizeMode.END), False, False, 0)
-            tag = dt.datetime.fromtimestamp(p["abgelegt"]).strftime("%d.%m.%Y %H:%M")
+            tag = dt.datetime.fromtimestamp(p["abgelegt"]).strftime(tr("%d.%m.%Y %H:%M"))
             ort = os.path.basename(p["cwd"].rstrip("/")) or "/"
-            v.pack_start(label(f"abgelegt {tag} · {ort}", "klein",
+            v.pack_start(label(tr("abgelegt {0} · {1}", tag, ort), "klein",
                                ellipsize=Pango.EllipsizeMode.END), False, False, 0)
             h.pack_start(v, True, True, 0)
-            self.iconknopf(h, "object-select-symbolic", "Erledigt, von der Liste nehmen",
+            self.iconknopf(h, "object-select-symbolic", tr("Erledigt, von der Liste nehmen"),
                            lambda _b, p=p: self.spaeter_erledigt(p))
             r.add(h)
             r.set_tooltip_text("\n".join(filter(None, (p["name"], p["notiz"], p["cwd"]))))
@@ -1210,7 +1259,7 @@ class Fenster(Gtk.ApplicationWindow):
         self.lb_s.show_all()
         n = len(self.spaeter)
         self.stapel.child_set_property(self.stapel.get_child_by_name("spaeter"), "title",
-                                       f"Für später ({n})" if n else "Für später")
+                                       tr("Für später ({0})", n) if n else tr("Für später"))
         if hasattr(self, "nb"):
             self.markiere_offene()
 
@@ -1218,18 +1267,19 @@ class Fenster(Gtk.ApplicationWindow):
         try:
             da = sitzungen.stelle_wieder_her(p["sid"], p.get("projekt"), SPAETER)
         except OSError as e:
-            self.melde(f"Session konnte nicht zurückgeholt werden: {e}", warnung=True)
+            self.melde(tr("Session konnte nicht zurückgeholt werden: {0}", e), warnung=True)
             return None
         if not da:
-            self.melde("Von dieser Session gibt es weder Original noch Kopie.",
+            self.melde(tr("Von dieser Session gibt es weder Original noch Kopie."),
                        warnung=True)
             return None
         return self.oeffne({"id": p["sid"], "cwd": p["cwd"], "titel": p["name"]})
 
     def spaeter_erledigt(self, p):
         if not sitzungen.transkript(p["sid"]) and self.frage(
-                "Endgültig löschen?", f"Claude hat das Original von „{p['name']}“ schon "
-                "gelöscht, hier liegt die letzte Kopie.", "Löschen") != 0:
+                tr("Endgültig löschen?"),
+                tr("Claude hat das Original von „{0}“ schon gelöscht, hier liegt die "
+                   "letzte Kopie.", p["name"]), tr("Löschen")) != 0:
             return
         with self.sperre_spaeter:
             if p in self.spaeter:
@@ -1246,8 +1296,8 @@ class Fenster(Gtk.ApplicationWindow):
                 self.merke()
                 self.zeige_spaeter()
         if sitzungen.transkript(p["sid"]):
-            self.melde(f"„{p['name']}“ ist erledigt und steht nur noch im Verlauf.",
-                       "Rückgängig", zurueck)
+            self.melde(tr("„{0}“ ist erledigt und steht nur noch im Verlauf.", p['name']),
+                       tr("Rückgängig"), zurueck)
 
     def zeile_maus(self, lb, ev):
         if ev.button != 3:
@@ -1258,10 +1308,10 @@ class Fenster(Gtk.ApplicationWindow):
         lb.select_row(r)
         p = self.spaeter_von(r.s["id"])
         oeffne = (lambda: self.oeffne_spaeter(p)) if p else (lambda: self.oeffne(r.s))
-        self.menue(ev, (("Öffnen", oeffne),
-                        ("Name und Notiz ändern …" if p else "Für später merken …",
+        self.menue(ev, ((tr("Öffnen"), oeffne),
+                        (tr("Name und Notiz ändern …") if p else tr("Für später merken …"),
                          lambda: self.spaeter_dialog(r.s)),
-                        *((("Erledigt, von der Liste nehmen",
+                        *(((tr("Erledigt, von der Liste nehmen"),
                             lambda: self.spaeter_erledigt(p)),) if p else ())))
         return True
 
@@ -1282,23 +1332,24 @@ class Fenster(Gtk.ApplicationWindow):
         if t:
             name = t.modell or next((s["modell"] for s in self.gespeichert
                                      if s["id"] == t.sid), "")
-        kurz = next((n for a, n, _ in MODELLE if a in name), "Modell")
+        kurz = next((n for a, n, _ in MODELLE if a in name), tr("Modell"))
         self.b_modell.text.set_text(kurz)
 
     def fuelle_modelle(self, box, pop):
         t = self.tab()
         for alias, name, info in MODELLE:
             self.zeilenknopf(box, name, lambda _b, a=alias: (
-                pop.popdown(), self.setze_modell(a)), info, an=bool(t))
-        box.pack_start(label("Gilt ab der nächsten Nachricht und\nals Standard für neue Sessions.", "klein"), False, False, 4)
+                pop.popdown(), self.setze_modell(a)), tr(info), an=bool(t))
+        box.pack_start(label(tr("Gilt ab der nächsten Nachricht und\nals Standard für neue "
+                                "Sessions."), "klein"), False, False, 4)
 
     def setze_modell(self, alias):
         t = self.tab()
         if not t:
             return
         if not t.kann_empfangen():
-            self.melde("Die Session ist gerade beschäftigt oder wartet auf eine "
-                       "Antwort – Modellwechsel bitte danach.")
+            self.melde(tr("Die Session ist gerade beschäftigt oder wartet auf eine "
+                       "Antwort – Modellwechsel bitte danach."))
             return
         t.sende("/model " + alias)
         t.modell = alias
@@ -1314,10 +1365,10 @@ class Fenster(Gtk.ApplicationWindow):
         try:
             konten.sichere_aktiven()
         except (OSError, konten.KontoFehler) as e:
-            self.melde(f"Login konnte nicht gesichert werden: {e}", warnung=True)
+            self.melde(tr("Login konnte nicht gesichert werden: {0}", e), warnung=True)
         a = self.konto = konten.aktiv()
         k = next((k for k in konten.liste() if k["uuid"] == a), None)
-        self.b_konto.text.set_text(k["name"] if k else "kein Login")
+        self.b_konto.text.set_text(k["name"] if k else tr("kein Login"))
         return True
 
     def fuelle_konten(self, box, pop):
@@ -1327,33 +1378,34 @@ class Fenster(Gtk.ApplicationWindow):
             z = Gtk.Box()
             ist = k["uuid"] == a
             zusatz = [k["mail"] if k["mail"] != k["name"] else "", k["plan"].capitalize(),
-                      "aktiv" if ist else "",
-                      "Login abgelaufen" if k["abgelaufen"] else ""]
+                      tr("aktiv") if ist else "",
+                      tr("Login abgelaufen") if k["abgelaufen"] else ""]
             self.zeilenknopf(z, ("● " if ist else "○ ") + k["name"],
                              lambda _b, k=k: (pop.popdown(), self.wechsle_konto(k)),
                              " · ".join(filter(None, zusatz)), an=not ist)
-            self.iconknopf(z, "document-edit-symbolic", "Umbenennen",
+            self.iconknopf(z, "document-edit-symbolic", tr("Umbenennen"),
                            lambda _b, k=k: (pop.popdown(), self.konto_name(k)))
             if not ist:
-                self.iconknopf(z, "user-trash-symbolic", "Gespeicherten Login entfernen",
+                self.iconknopf(z, "user-trash-symbolic", tr("Gespeicherten Login entfernen"),
                                lambda _b, k=k: (pop.popdown(), self.konto_weg(k)))
             box.pack_start(z, False, False, 0)
         if not liste:
-            box.pack_start(label("Noch kein Login gespeichert."), False, False, 0)
+            box.pack_start(label(tr("Noch kein Login gespeichert.")), False, False, 0)
         box.pack_start(Gtk.Separator(), False, False, 4)
-        self.zeilenknopf(box, "➕ Login hinzufügen / erneuern …",
+        self.zeilenknopf(box, tr("➕ Login hinzufügen / erneuern …"),
                          lambda *_: (pop.popdown(), self.login_neu()),
-                         "Der aktuelle Login bleibt dabei bestehen")
+                         tr("Der aktuelle Login bleibt dabei bestehen"))
 
     def konto_name(self, k):
-        t = self.eingabe("Konto umbenennen", k["name"])
+        t = self.eingabe(tr("Konto umbenennen"), k["name"])
         if t is not None:
             konten.umbenennen(k["uuid"], t)
             self.takt_konto()
 
     def konto_weg(self, k):
-        if self.frage("Login entfernen?", f"„{k['name']}“ wird nur hier im Cockpit "
-                      "vergessen. Sessions bleiben erhalten.", "Entfernen") == 0:
+        if self.frage(tr("Login entfernen?"),
+                      tr("„{0}“ wird nur hier im Cockpit vergessen. Sessions bleiben "
+                         "erhalten.", k["name"]), tr("Entfernen")) == 0:
             try:
                 konten.entfernen(k["uuid"])
             except (OSError, konten.KontoFehler) as e:
@@ -1361,7 +1413,7 @@ class Fenster(Gtk.ApplicationWindow):
 
     def eingabe(self, titel, wert=""):
         d = Gtk.Dialog(title=titel, transient_for=self, modal=True)
-        d.add_buttons("Abbrechen", Gtk.ResponseType.CANCEL, "OK", Gtk.ResponseType.OK)
+        d.add_buttons(tr("Abbrechen"), Gtk.ResponseType.CANCEL, "OK", Gtk.ResponseType.OK)
         d.set_default_response(Gtk.ResponseType.OK)
         e = Gtk.Entry(text=wert, activates_default=True, margin=12, width_chars=34)
         d.get_content_area().add(e)
@@ -1374,20 +1426,20 @@ class Fenster(Gtk.ApplicationWindow):
         if self.wechsel:
             return
         if k["abgelaufen"]:
-            self.melde(f"Der Login „{k['name']}“ ist abgelaufen.", "Neu anmelden",
+            self.melde(tr("Der Login „{0}“ ist abgelaufen.", k['name']), tr("Neu anmelden"),
                        self.login_neu, warnung=True)
             return
         arbeit = [t.titel for t in self.tabs() if t.status in ("busy", "shell", "waiting")]
         if arbeit:
-            a = self.frage("Es wird noch gearbeitet",
-                           "Nicht fertig: " + ", ".join(arbeit) + "\n\nBeim sofortigen "
-                           "Wechsel wird das abgebrochen. Der Verlauf bleibt erhalten.",
-                           "Sofort wechseln", "Wechseln, wenn alle fertig sind")
+            a = self.frage(tr("Es wird noch gearbeitet"),
+                           tr("Nicht fertig: ") + ", ".join(arbeit) + tr("\n\nBeim sofortigen "
+                           "Wechsel wird das abgebrochen. Der Verlauf bleibt erhalten."),
+                           tr("Sofort wechseln"), tr("Wechseln, wenn alle fertig sind"))
             if a < 0:
                 return
             if a == 1:
                 self.vorgemerkt = k
-                self.melde(f"Wechsel zu „{k['name']}“ ist vorgemerkt.", "Doch nicht",
+                self.melde(tr("Wechsel zu „{0}“ ist vorgemerkt.", k['name']), tr("Doch nicht"),
                            lambda: setattr(self, "vorgemerkt", None))
                 return
         self.starte_wechsel(k)
@@ -1401,7 +1453,7 @@ class Fenster(Gtk.ApplicationWindow):
             if t.pid or t.status == "start":
                 t.geparkt = True
                 t.beende()
-        self.melde(f"Wechsle zu „{k['name']}“ …")
+        self.melde(tr("Wechsle zu „{0}“ …", k['name']))
         GLib.timeout_add(200, self.pruefe_wechsel)
 
     def pruefe_wechsel(self):
@@ -1428,16 +1480,16 @@ class Fenster(Gtk.ApplicationWindow):
                 t.starte()
         self.takt_konto()
         if fehler:
-            self.melde("Wechsel hat nicht geklappt, du bist noch im alten Konto: "
+            self.melde(tr("Wechsel hat nicht geklappt, du bist noch im alten Konto: ")
                        + fehler, warnung=True)
             return False
         eigene = {t.pid for t in self.tabs()}
         fremd = [d.get("name") or "?" for p, d in sitzungen.laufende().items()
                  if p not in eigene]
-        text = f"Jetzt aktiv: {w['konto']['name']}. Die Tabs sind wieder da."
+        text = tr("Jetzt aktiv: {0}. Die Tabs sind wieder da.", w['konto']['name'])
         if fremd:
-            text += ("  Achtung, außerhalb vom Cockpit läuft noch: " + ", ".join(fremd)
-                     + " – auch dort gilt jetzt das neue Konto.")
+            text += (tr("  Achtung, außerhalb vom Cockpit läuft noch: ") + ", ".join(fremd)
+                     + tr(" – auch dort gilt jetzt das neue Konto."))
         self.melde(text, warnung=bool(fremd))
         self.fokus()
         return False
@@ -1447,16 +1499,16 @@ class Fenster(Gtk.ApplicationWindow):
             self.login_fenster.present()
             return
         ordner = konten.login_vorbereiten()
-        d = self.login_fenster = Gtk.Window(title="Login hinzufügen", transient_for=self,
+        d = self.login_fenster = Gtk.Window(title=tr("Login hinzufügen"), transient_for=self,
                                             default_width=860, default_height=520)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
         box.pack_start(Gtk.Label(
             xalign=0, wrap=True,
-            label="Gleich öffnet sich der Browser. Wichtig: Dort muss das Konto "
+            label=tr("Gleich öffnet sich der Browser. Wichtig: Dort muss das Konto "
                   "angemeldet sein, das du hinzufügen willst. Ist noch das andere "
                   "drin, erst auf claude.ai abmelden – oder den Link unten in ein "
                   "privates Fenster kopieren und den Code hier einfügen "
-                  "(Strg+Umschalt+V)."), False, False, 0)
+                  "(Strg+Umschalt+V).")), False, False, 0)
         t = Vte.Terminal()
         t.set_font(Pango.FontDescription(self.schrift))
         t.connect("key-press-event", lambda _t, ev: (
@@ -1488,19 +1540,19 @@ class Fenster(Gtk.ApplicationWindow):
             try:
                 uuid_neu, neu = konten.login_uebernehmen()
             except (OSError, konten.KontoFehler) as e:
-                t.feed(f"\r\n{e} Fenster schließen und nochmal versuchen.\r\n".encode())
+                t.feed(tr("\r\n{0} Fenster schließen und nochmal versuchen.\r\n", e).encode())
                 return
             d.destroy()
             self.login_fenster = None
             k = next(k for k in konten.liste() if k["uuid"] == uuid_neu)
             if uuid_neu == konten.aktiv():
-                self.melde(f"Das war nochmal das aktive Konto ({k['name']}). Für das "
-                           "zweite im Browser erst das Konto wechseln.", "Nochmal",
+                self.melde(tr("Das war nochmal das aktive Konto ({0}). Für das zweite im "
+                              "Browser erst das Konto wechseln.", k['name']), tr("Nochmal"),
                            self.login_neu, warnung=True)
             else:
-                self.melde(f"Login „{k['name']}“ ist gespeichert."
-                           if neu else f"Login „{k['name']}“ ist erneuert.",
-                           "Jetzt dahin wechseln", lambda: self.wechsle_konto(k))
+                self.melde(tr("Login „{0}“ ist gespeichert.", k['name'])
+                           if neu else tr("Login „{0}“ ist erneuert.", k['name']),
+                           tr("Jetzt dahin wechseln"), lambda: self.wechsle_konto(k))
 
         def da(_t, pid, fehler):
             if fehler:
@@ -1531,9 +1583,9 @@ class Fenster(Gtk.ApplicationWindow):
                 for m in neue:
                     if not (m["name"] and m["text"] and all(
                             x["text"] for x in m.get("schritte", []))):
-                        raise ValueError("Name oder Befehl fehlt")
+                        raise ValueError(tr("Name oder Bitte fehlt"))
             except (OSError, ValueError, KeyError, TypeError) as e:
-                self.melde(f"Makro-Datei {n} ist nicht lesbar: {e}", warnung=True)
+                self.melde(tr("Makro-Datei {0} ist nicht lesbar: {1}", n, e), warnung=True)
                 os.replace(pfad, pfad + ".fehler")
                 continue
             for m in neue:
@@ -1547,7 +1599,7 @@ class Fenster(Gtk.ApplicationWindow):
             self.merke()
             os.unlink(pfad)
         if namen:
-            self.melde("Neu im Makro-Menü: " + ", ".join(namen))
+            self.melde(tr("Neu im Makro-Menü: ") + ", ".join(namen))
 
     def fuelle_makros(self, box, pop):
         self.zeige_makros(box, pop)
@@ -1560,59 +1612,60 @@ class Fenster(Gtk.ApplicationWindow):
             z = Gtk.Box()
             self.zeilenknopf(z, "▶ " + m["name"],
                              lambda _b, m=m: (pop.popdown(), self.makro_jetzt(m)),
-                             f"Kette, {len(m['schritte'])} Schritte" if m.get("schritte")
+                             tr("Kette, {0} Schritte", len(m['schritte'])) if m.get("schritte")
                              else " ".join(m["text"].split())[:60])
-            self.iconknopf(z, "alarm-symbolic", "Planen",
+            self.iconknopf(z, "alarm-symbolic", tr("Planen"),
                            lambda _b, m=m: (pop.popdown(), self.makro_dialog(m, True)))
-            self.iconknopf(z, "document-edit-symbolic", "Bearbeiten",
+            self.iconknopf(z, "document-edit-symbolic", tr("Bearbeiten"),
                            lambda _b, m=m: (
                                pop.popdown(), self.kette_dialog(m) if m.get("schritte")
                                else self.makro_dialog(m)))
-            self.iconknopf(z, "user-trash-symbolic", "Löschen", lambda _b, m=m: (
+            self.iconknopf(z, "user-trash-symbolic", tr("Löschen"), lambda _b, m=m: (
                 self.makros.remove(m), self.merke(), pop.neu()))
             box.pack_start(z, False, False, 0)
-        self.zeilenknopf(box, "➕ Neues Makro …",
+        self.zeilenknopf(box, tr("➕ Neues Makro …"),
                          lambda *_: (pop.popdown(), self.makro_dialog()),
-                         "z. B. „in 30 Minuten: mach weiter“")
-        self.zeilenknopf(box, "🔗 Neue Makrokette …",
+                         tr("z. B. „in 30 Minuten: mach weiter“"))
+        self.zeilenknopf(box, tr("🔗 Neue Makrokette …"),
                          lambda *_: (pop.popdown(), self.kette_dialog()),
-                         "Mehrere Befehle nacheinander, für Workflows")
+                         tr("Mehrere Bitten nacheinander, für Workflows"))
         if self.zeitplan:
             box.pack_start(Gtk.Separator(), False, False, 4)
-            box.pack_start(label("Geplant", "titel"), False, False, 0)
+            box.pack_start(label(tr("Geplant"), "titel"), False, False, 0)
         for p in sorted(self.zeitplan, key=lambda p: p["faellig"]):
             z = Gtk.Box(spacing=6)
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             zeit = wann(p["faellig"]) if p["faellig"] - time.time() < 0 else (
-                dt.datetime.fromtimestamp(p["faellig"]).strftime("%H:%M Uhr")
-                + f" (in {dauer(p['faellig'] - time.time())})")
+                dt.datetime.fromtimestamp(p["faellig"]).strftime(tr("%H:%M Uhr"))
+                + tr(" (in {0})", dauer(p['faellig'] - time.time())))
             if p.get("verpasst"):
-                zeit = "VERPASST, " + zeit
+                zeit = tr("VERPASST, ") + zeit
             if p.get("alle"):
-                zeit += f", alle {p['alle']} Min"
+                zeit += tr(", alle {0} Min", p['alle'])
             v.pack_start(label(p["name"]), False, False, 0)
-            v.pack_start(label(f"{zeit} → {p['titel']}", "klein"), False, False, 0)
+            v.pack_start(label(f"{zeit} → {tr(p['titel'])}", "klein"), False, False, 0)
             z.pack_start(v, True, True, 0)
-            self.iconknopf(z, "media-playback-start-symbolic", "Jetzt gleich ausführen",
+            self.iconknopf(z, "media-playback-start-symbolic", tr("Jetzt gleich ausführen"),
                            lambda _b, p=p: (p.update(faellig=time.time()),
                                             p.pop("verpasst", None), self.merke(),
                                             pop.popdown()))
-            self.iconknopf(z, "window-close-symbolic", "Abbrechen", lambda _b, p=p: (
+            self.iconknopf(z, "window-close-symbolic", tr("Abbrechen"), lambda _b, p=p: (
                 p in self.zeitplan and self.zeitplan.remove(p), self.merke(), pop.neu()))
             box.pack_start(z, False, False, 0)
 
     def zeige_ausloeser(self, box, pop):
         if self.ausloeser:
             box.pack_start(Gtk.Separator(), False, False, 4)
-            box.pack_start(label("Wenn fertig", "titel"), False, False, 0)
+            box.pack_start(label(tr("Wenn fertig"), "titel"), False, False, 0)
         for a in self.ausloeser:
             z = Gtk.Box(spacing=6)
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            v.pack_start(label(f"{a['name']}  (noch {a['mal']}×)"), False, False, 0)
-            v.pack_start(label(f"{a['quelle_titel'][:32]} fertig → {a['titel'][:32]}",
+            v.pack_start(label(tr("{0}  (noch {1}×)", a['name'], a['mal'])), False, False, 0)
+            v.pack_start(label(tr("{0} fertig → {1}",
+                                  tr(a['quelle_titel'])[:32], tr(a['titel'])[:32]),
                                "klein"), False, False, 0)
             z.pack_start(v, True, True, 0)
-            self.iconknopf(z, "window-close-symbolic", "Abbrechen", lambda _b, a=a: (
+            self.iconknopf(z, "window-close-symbolic", tr("Abbrechen"), lambda _b, a=a: (
                 a in self.ausloeser and self.ausloeser.remove(a), self.merke(), pop.neu()))
             box.pack_start(z, False, False, 0)
 
@@ -1643,7 +1696,7 @@ class Fenster(Gtk.ApplicationWindow):
         l["pause"] = grund
         self.merke()
         if t:
-            self.waechter(t, "frage", f"Kette „{l['name']}“ angehalten: {grund}")
+            self.waechter(t, "frage", tr("Kette „{0}“ angehalten: {1}", l['name'], tr(grund)))
 
     def lauf_weiter(self, l, naechster=False):
         """Angehaltene Kette fortsetzen; naechster: Schritt überspringen."""
@@ -1664,7 +1717,7 @@ class Fenster(Gtk.ApplicationWindow):
             self.laeufe.remove(l)
             if t:
                 t.plan_ids.discard(l["id"])
-                self.waechter(t, "fertig", f"Kette „{l['name']}“ ist fertig")
+                self.waechter(t, "fertig", tr("Kette „{0}“ ist fertig", l['name']))
                 self.loese_aus(t)
         elif l["schritte"][l["nr"]].get("neu"):
             if t:
@@ -1707,7 +1760,7 @@ class Fenster(Gtk.ApplicationWindow):
                            and t.status == "busy" and time.time() > t.sende_bis)
             if (t.kann_empfangen() or mitten_rein) and not t.im_limit():
                 weiter = l.pop("fortsetzen", None)
-                t.sende(WEITER if weiter else schritt["text"])
+                t.sende(tr(WEITER) if weiter else schritt["text"])
                 l.update(phase="läuft", seit=time.time(), lief=False)
                 if not weiter or "start" not in l:
                     l["start"] = l["seit"]
@@ -1748,57 +1801,58 @@ class Fenster(Gtk.ApplicationWindow):
                 l["ab"] = time.time() + l["schritte"][l["nr"]]["min"] * MINUTE
                 self.merke()
         elif seit > 60:
-            self.pause(l, t, "Befehl kam nicht an")
+            self.pause(l, t, "Bitte kam nicht an")
 
     def zeige_laeufe(self, box, pop):
         if self.laeufe:
             box.pack_start(Gtk.Separator(), False, False, 4)
-            box.pack_start(label("Laufende Ketten", "titel"), False, False, 0)
+            box.pack_start(label(tr("Laufende Ketten"), "titel"), False, False, 0)
         for l in self.laeufe:
             z = Gtk.Box(spacing=6)
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            v.pack_start(label(f"{l['name']}  (Schritt {l['nr'] + 1} von "
-                               f"{len(l['schritte'])})"), False, False, 0)
+            v.pack_start(label(tr("{0}  (Schritt {1} von {2})",
+                                  l['name'], l['nr'] + 1, len(l['schritte']))), False, False, 0)
             rest = self.lauf_wartezeit(l)
             t = self.lauf_tab(l)
             hinten = bool(t and t.status == "shell" and l["phase"] == "läuft")
-            v.pack_start(label(("ANGEHALTEN: " + l["pause"])[:60] if l.get("pause")
-                               else "hält nach diesem Schritt an" if l.get("stopp")
-                               else f"nächster Befehl in {dauer(rest)}" if rest
-                               else "wartet auf eine Hintergrundaufgabe" if hinten
+            v.pack_start(label((tr("ANGEHALTEN: ") + tr(l["pause"]))[:60] if l.get("pause")
+                               else tr("hält nach diesem Schritt an") if l.get("stopp")
+                               else tr("nächste Bitte in {0}", dauer(rest)) if rest
+                               else tr("wartet auf eine Hintergrundaufgabe") if hinten
                                else " ".join(l["schritte"][l["nr"]]["text"].split())[:50],
                                "klein"), False, False, 0)
             z.pack_start(v, True, True, 0)
             if l.get("pause"):
                 self.iconknopf(z, "media-playback-start-symbolic",
-                               "Diesen Schritt weitermachen",
+                               tr("Diesen Schritt weitermachen"),
                                lambda _b, l=l: (pop.popdown(), self.lauf_weiter(l)))
             if l.get("pause") or hinten:
                 self.iconknopf(z, "media-skip-forward-symbolic",
-                               "Schritt ist erledigt, nächster",
+                               tr("Schritt ist erledigt, nächster"),
                                lambda _b, l=l: (pop.popdown(), self.lauf_weiter(l, True)))
             if not l.get("pause"):
                 self.iconknopf(z, "media-playback-pause-symbolic",
-                               "Nach diesem Schritt anhalten",
+                               tr("Nach diesem Schritt anhalten"),
                                lambda _b, l=l: (l.update(stopp=True),
                                                 self.merke(), pop.neu()))
-            self.iconknopf(z, "window-close-symbolic", "Kette beenden", lambda _b, l=l: (
+            self.iconknopf(z, "window-close-symbolic", tr("Kette beenden"), lambda _b, l=l: (
                 l in self.laeufe and self.laeufe.remove(l), self.merke(), pop.neu()))
             box.pack_start(z, False, False, 0)
 
     def kette_dialog(self, m=None):
-        d = Gtk.Dialog(title="Makrokette bearbeiten" if m else "Neue Makrokette",
+        d = Gtk.Dialog(title=tr("Makrokette bearbeiten") if m else tr("Neue Makrokette"),
                        transient_for=self, modal=True)
-        d.add_buttons("Abbrechen", Gtk.ResponseType.CANCEL, "Speichern", 1,
-                      "Speichern und hier starten", 2)
+        d.add_buttons(tr("Abbrechen"), Gtk.ResponseType.CANCEL, tr("Speichern"), 1,
+                      tr("Speichern und hier starten"), 2)
         d.set_default_size(800, 600)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=14)
         d.get_content_area().pack_start(box, True, True, 0)
-        name = Gtk.Entry(text=m["name"] if m else "", placeholder_text="Name der Kette")
+        name = Gtk.Entry(text=m["name"] if m else "", placeholder_text=tr("Name der Kette"))
         box.pack_start(name, False, False, 0)
-        box.pack_start(label("„nach dem Start“ wartet nicht auf den vorigen Schritt: In einer "
+        box.pack_start(label(tr("„nach dem Start“ wartet nicht auf den vorigen Schritt: In "
+                                "einer "
                              "neuen Session laufen dann beide gleichzeitig. Eine neue "
-                             "Session kennt den Verlauf davor nicht.", "klein",
+                             "Session kennt den Verlauf davor nicht."), "klein",
                              wrap=True), False, False, 0)
         liste = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -1823,28 +1877,28 @@ class Fenster(Gtk.ApplicationWindow):
             oben = Gtk.Box(spacing=6)
             z.nr = label("", "titel")
             z.wo = Gtk.ComboBoxText()
-            z.wo.append("gleich", "in derselben Session")
-            z.wo.append("neu", "in einer neuen Session")
+            z.wo.append("gleich", tr("in derselben Session"))
+            z.wo.append("neu", tr("in einer neuen Session"))
             z.wo.set_active_id("neu" if s and s.get("neu") else "gleich")
             oben.pack_start(z.nr, False, False, 0)
             oben.pack_start(z.wo, False, False, 0)
             z.zeit = Gtk.SpinButton.new_with_range(1, 1440, 1)
             z.zeit.set_value(s.get("min", 5) if s else 5)
             z.wann = Gtk.ComboBoxText()
-            for i, txt in (("fertig", "wenn der vorige fertig ist"),
-                           ("pause", "Min nachdem der vorige fertig ist"),
-                           ("start", "Min nach dem Start des vorigen")):
+            for i, txt in (("fertig", tr("wenn der vorige fertig ist")),
+                           ("pause", tr("Min nachdem der vorige fertig ist")),
+                           ("start", tr("Min nach dem Start des vorigen"))):
                 z.wann.append(i, txt)
             z.wann.set_active_id(s.get("wann", "fertig") if s else "fertig")
             z.wann.connect("changed", lambda *_: nummern())
             oben.pack_start(z.zeit, False, False, 0)
             oben.pack_start(z.wann, False, False, 0)
             knoepfe = Gtk.Box()
-            self.iconknopf(knoepfe, "go-up-symbolic", "Nach oben",
+            self.iconknopf(knoepfe, "go-up-symbolic", tr("Nach oben"),
                            lambda *_: schieben(z, -1))
-            self.iconknopf(knoepfe, "go-down-symbolic", "Nach unten",
+            self.iconknopf(knoepfe, "go-down-symbolic", tr("Nach unten"),
                            lambda *_: schieben(z, 1))
-            self.iconknopf(knoepfe, "user-trash-symbolic", "Schritt löschen",
+            self.iconknopf(knoepfe, "user-trash-symbolic", tr("Schritt löschen"),
                            lambda *_: (liste.remove(z), nummern()))
             oben.pack_end(knoepfe, False, False, 0)
             z.tv = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False,
@@ -1859,7 +1913,7 @@ class Fenster(Gtk.ApplicationWindow):
             z.show_all()
             nummern()
             return z
-        neu = Gtk.Button(label="➕ Schritt")
+        neu = Gtk.Button(label=tr("➕ Schritt"))
         neu.connect("clicked", lambda *_: schritt().tv.grab_focus())
         box.pack_start(neu, False, False, 0)
         d.show_all()
@@ -1882,7 +1936,7 @@ class Fenster(Gtk.ApplicationWindow):
                     schritte.append(x)
             if not schritte:
                 continue
-            k = {"name": name.get_text().strip() or f"Kette {len(self.makros) + 1}",
+            k = {"name": name.get_text().strip() or tr("Kette {0}", len(self.makros) + 1),
                  "text": schritte[0]["text"], "schritte": schritte}
             if m:
                 m.update(k)
@@ -1898,7 +1952,7 @@ class Fenster(Gtk.ApplicationWindow):
     # ---------- Limit ----------
     def zeige_limit(self, box, pop):
         box.pack_start(Gtk.Separator(), False, False, 4)
-        c = Gtk.CheckButton(label="Nach einem Limit automatisch weitermachen",
+        c = Gtk.CheckButton(label=tr("Nach einem Limit automatisch weitermachen"),
                             active=self.auto_weiter)
         c.connect("toggled", lambda c: (setattr(self, "auto_weiter", c.get_active()),
                                         self.merke()))
@@ -1907,9 +1961,9 @@ class Fenster(Gtk.ApplicationWindow):
             if t.limit:
                 z = Gtk.Box(spacing=6)
                 uhr = dt.datetime.fromtimestamp(t.limit["reset"]).strftime("%H:%M")
-                z.pack_start(label(f"⏳ {t.titel[:34]}: Limit bis {uhr}", "klein"),
+                z.pack_start(label(tr("⏳ {0}: Limit bis {1}", t.titel[:34], uhr), "klein"),
                              True, True, 0)
-                self.iconknopf(z, "window-close-symbolic", "Hier nicht weitermachen",
+                self.iconknopf(z, "window-close-symbolic", tr("Hier nicht weitermachen"),
                                lambda _b, t=t: (setattr(t, "limit", None), self.merke(),
                                                 pop.neu()))
                 box.pack_start(z, False, False, 0)
@@ -1922,8 +1976,8 @@ class Fenster(Gtk.ApplicationWindow):
         e = sitzungen.ende(t.sid)
         t.limit = None
         if e and e["art"] == "limit":
-            t.sende(WEITER)
-            self.melde(f"Limit ist wieder da: „{t.titel}“ macht weiter.")
+            t.sende(tr(WEITER))
+            self.melde(tr("Limit ist wieder da: „{0}“ macht weiter.", t.titel))
         self.merke()
 
     def sid_neu(self, t, alt):
@@ -1996,15 +2050,15 @@ class Fenster(Gtk.ApplicationWindow):
         self.merke()
 
     def makro_dialog(self, m=None, planen=False):
-        d = Gtk.Dialog(title="Makro planen" if planen else
-                       "Makro bearbeiten" if m else "Neues Makro",
+        d = Gtk.Dialog(title=tr("Makro planen") if planen else
+                       tr("Makro bearbeiten") if m else tr("Neues Makro"),
                        transient_for=self, modal=True)
-        d.add_buttons("Abbrechen", Gtk.ResponseType.CANCEL, "OK", Gtk.ResponseType.OK)
+        d.add_buttons(tr("Abbrechen"), Gtk.ResponseType.CANCEL, "OK", Gtk.ResponseType.OK)
         g = Gtk.Grid(row_spacing=10, column_spacing=10, margin=14)
         d.get_content_area().add(g)
         kette = m.get("schritte") if m else None
         name = Gtk.Entry(text=m["name"] if m else "", hexpand=True,
-                         placeholder_text="Name (darf leer bleiben)")
+                         placeholder_text=tr("Name (darf leer bleiben)"))
         tv = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False,
                           left_margin=6, right_margin=6, top_margin=6)
         tv.get_buffer().set_text(m["text"] if m else "")
@@ -2012,10 +2066,10 @@ class Fenster(Gtk.ApplicationWindow):
         sw.set_size_request(440, 110)
         sw.add(tv)
         was = Gtk.ComboBoxText()
-        for i, t in (("nur", "nur speichern"), ("jetzt", "sofort"),
-                     ("in", "in … Minuten"), ("um", "um Uhrzeit"),
-                     ("alle", "immer wieder, alle … Minuten"),
-                     ("fertig", "wenn eine Session fertig ist")):
+        for i, t in (("nur", tr("nur speichern")), ("jetzt", tr("sofort")),
+                     ("in", tr("in … Minuten")), ("um", tr("um Uhrzeit")),
+                     ("alle", tr("immer wieder, alle … Minuten")),
+                     ("fertig", tr("wenn eine Session fertig ist"))):
             was.append(i, t)
         mins = Gtk.SpinButton.new_with_range(1, 10080, 5)
         mins.set_value(30)
@@ -2031,20 +2085,20 @@ class Fenster(Gtk.ApplicationWindow):
         tabs = [t for t in self.tabs() if not t.zentrale]
         for i, t in enumerate(tabs):
             ziel.append(str(i), t.titel[:50])
-        ziel.append("neu", "neue Session")
+        ziel.append("neu", tr("neue Session"))
         ziel.set_active_id(str(tabs.index(self.tab())) if self.tab() in tabs
                            else "0" if tabs else "neu")
         quelle = Gtk.ComboBoxText()
         for i, t in enumerate(tabs):
             quelle.append(str(i), t.titel[:50])
-        quelle.append("egal", "irgendein Tab (außer dem Ziel)")
+        quelle.append("egal", tr("irgendein Tab (außer dem Ziel)"))
         quelle.set_active_id(ziel.get_active_id() if tabs else "egal")
         mal = Gtk.SpinButton.new_with_range(1, 99, 1)
         malbox = Gtk.Box(spacing=6)
         malbox.pack_start(mal, False, False, 0)
-        malbox.pack_start(label("× auslösen, dann ist Schluss"), False, False, 0)
-        lq, lm = label("Fertig ist"), label("Wie oft")
-        behalten = Gtk.CheckButton(label="Makro speichern (als Knopf in der Liste)",
+        malbox.pack_start(label(tr("× auslösen, dann ist Schluss")), False, False, 0)
+        lq, lm = label(tr("Fertig ist")), label(tr("Wie oft"))
+        behalten = Gtk.CheckButton(label=tr("Makro speichern (als Knopf in der Liste)"),
                                    active=True)
 
         def passe_an(*_):
@@ -2054,13 +2108,13 @@ class Fenster(Gtk.ApplicationWindow):
             mi.set_visible(a == "um")
             for w in (quelle, lq, malbox, lm):
                 w.set_visible(a == "fertig")
-            lz.set_text("Dann an" if a == "fertig" else "Wo")
+            lz.set_text(tr("Dann an") if a == "fertig" else tr("Wo"))
             for w in (ziel, lz):
                 w.set_visible(a != "nur")
             behalten.set_visible(a != "nur" and not m)
-        lz = label("Wo")
-        for i, (l, w) in enumerate(((label("Name"), name), (label("Befehl"), sw),
-                                    (label("Wann"), zeit), (lq, quelle),
+        lz = label(tr("Wo"))
+        for i, (l, w) in enumerate(((label("Name"), name), (label(tr("Bitte")), sw),
+                                    (label(tr("Wann")), zeit), (lq, quelle),
                                     (lz, ziel), (lm, malbox),
                                     (label(""), behalten))):
             g.attach(l, 0, i, 1, 1)
@@ -2068,7 +2122,7 @@ class Fenster(Gtk.ApplicationWindow):
         d.show_all()
         if kette:
             sw.hide()
-            g.get_child_at(0, 1).set_text("Kette")
+            g.get_child_at(0, 1).set_text(tr("Kette"))
         was.connect("changed", passe_an)
         was.set_active_id("nur" if m and not planen else "in")
         tv.grab_focus()
@@ -2092,8 +2146,8 @@ class Fenster(Gtk.ApplicationWindow):
                 self.neuer_ausloeser(neu, None if q == "egal" else tabs[int(q)],
                                      None if i == "neu" else tabs[int(i)],
                                      mal.get_value_as_int())
-                self.melde(f"„{neu['name']}“ startet, sobald fertig ist: "
-                           + self.ausloeser[-1]["quelle_titel"])
+                self.melde(tr("„{0}“ startet, sobald fertig ist: ", neu['name'])
+                           + tr(self.ausloeser[-1]["quelle_titel"]))
             elif a != "nur":
                 jetzt, alle = time.time(), 0
                 if a in ("in", "alle"):
@@ -2111,9 +2165,9 @@ class Fenster(Gtk.ApplicationWindow):
                 i = ziel.get_active_id()
                 self.plane(neu, faellig, alle, None if i == "neu" else tabs[int(i)])
                 if a != "jetzt":
-                    self.melde(f"„{neu['name']}“ startet um "
+                    self.melde(tr("„{0}“ startet um ", neu['name'])
                                + dt.datetime.fromtimestamp(faellig).strftime("%H:%M")
-                               + " Uhr – das Cockpit muss dafür offen sein.")
+                               + tr(" Uhr – das Cockpit muss dafür offen sein."))
             self.merke()
             break
         d.destroy()
@@ -2135,14 +2189,14 @@ class Fenster(Gtk.ApplicationWindow):
             if p.get("von"):
                 t.quelle_ids = {p["von"]}
         if not t.kann_empfangen():
-            p["wartet"] = ("Session wartet auf deine Antwort" if t.status == "waiting"
-                           else "wartet, bis die Session fertig ist")
+            p["wartet"] = (tr("Session wartet auf deine Antwort") if t.status == "waiting"
+                           else tr("wartet, bis die Session fertig ist"))
             return False
         if t.im_limit():
-            p["wartet"] = "wartet, bis das Limit wieder frei ist"
+            p["wartet"] = tr("wartet, bis das Limit wieder frei ist")
             return False
         if self.lauf_von(t):
-            p["wartet"] = "wartet, bis die Kette dort durch ist"
+            p["wartet"] = tr("wartet, bis die Kette dort durch ist")
             return False
         if p.get("schritte"):
             self.starte_lauf(p, t)
@@ -2157,7 +2211,7 @@ class Fenster(Gtk.ApplicationWindow):
     def stelle_zentrale_her(self):
         if self.beendet or not self.zentrale_an() or any(t.zentrale for t in self.tabs()):
             return
-        z = Tab(self, STANDARD_ORDNER, titel="Zentrale", modell="sonnet", zentrale=True)
+        z = Tab(self, STANDARD_ORDNER, titel=tr("Zentrale"), modell="sonnet", zentrale=True)
         self.nb.insert_page(z, z.kopf, 0)
         z.set_visible(not self.z.get("zentrale_versteckt"))
         z.starte()
@@ -2182,11 +2236,11 @@ class Fenster(Gtk.ApplicationWindow):
             Gtk.show_uri_on_window(self, Gio.File.new_for_path(
                 protokoll.ORDNER).get_uri(), Gdk.CURRENT_TIME)
         except GLib.Error as e:
-            self.melde(f"Ließ sich nicht öffnen: {e.message}", warnung=True)
+            self.melde(tr("Ließ sich nicht öffnen: {0}", e.message), warnung=True)
 
     def schalte_zentrale(self, an):
         if self.wechsel:
-            self.melde("Kontowechsel läuft gerade – gleich nochmal.")
+            self.melde(tr("Kontowechsel läuft gerade – gleich nochmal."))
             return False
         self.z["zentrale"] = an
         self.merke()
@@ -2199,7 +2253,7 @@ class Fenster(Gtk.ApplicationWindow):
 
     def fuelle_zentrale(self, box, pop):
         h = Gtk.Box(spacing=20)
-        h.pack_start(label("Zentrale fürs Handy", "titel"), True, True, 0)
+        h.pack_start(label(tr("Zentrale fürs Handy"), "titel"), True, True, 0)
         s = Gtk.Switch(active=self.zentrale_an(), valign=Gtk.Align.CENTER)
         # True = Schalter bleibt, wo er war
         s.connect("state-set", lambda _s, an: an != self.zentrale_an()
@@ -2207,19 +2261,19 @@ class Fenster(Gtk.ApplicationWindow):
         h.pack_start(s, False, False, 0)
         box.pack_start(h, False, False, 2)
         box.pack_start(label(
-            "Fester erster Tab, den du in der Claude-App unter „Code“ findest. Von dort "
+            tr("Fester erster Tab, den du in der Claude-App unter „Code“ findest. Von dort "
             "öffnest, steuerst und schließt du Sessions auf diesem PC. Beginnt bei jedem "
             "Start frisch.\n\nWer in dein Claude-Konto kommt, kann damit auch deinen PC "
-            "bedienen.", "klein", wrap=True, max_width_chars=46), False, False, 2)
+            "bedienen."), "klein", wrap=True, max_width_chars=46), False, False, 2)
         if self.zentrale_an():
             weg = bool(self.z.get("zentrale_versteckt"))
-            self.zeilenknopf(box, "Tab wieder anzeigen" if weg else "Tab verstecken",
+            self.zeilenknopf(box, tr("Tab wieder anzeigen") if weg else tr("Tab verstecken"),
                              lambda *_: (pop.popdown(), self.verstecke_zentrale(not weg)),
-                             "Die Zentrale läuft weiter, auch wenn man sie nicht sieht.")
-        self.zeilenknopf(box, "Protokoll öffnen",
+                             tr("Die Zentrale läuft weiter, auch wenn man sie nicht sieht."))
+        self.zeilenknopf(box, tr("Protokoll öffnen"),
                          lambda *_: (pop.popdown(), self.zeige_protokoll()),
-                         "Alte Zentrale-Sessions landen dort als Text und werden "
-                         "dann gelöscht.")
+                         tr("Alte Zentrale-Sessions landen dort als Text und werden "
+                         "dann gelöscht."))
 
     # ---------- Fernsteuerung (steuern.py) ----------
     def lies_befehle(self):
@@ -2237,7 +2291,7 @@ class Fenster(Gtk.ApplicationWindow):
                 if alt:         # Absender wartet längst nicht mehr
                     continue
                 if not self.zentrale_an():
-                    raise ValueError("Die Zentrale ist im Cockpit ausgeschaltet.")
+                    raise ValueError(tr("Die Zentrale ist im Cockpit ausgeschaltet."))
                 antwort = {"ok": True, "text": self.befehl(b)}
             except ValueError as e:
                 antwort = {"ok": False, "text": str(e)}
@@ -2256,7 +2310,7 @@ class Fenster(Gtk.ApplicationWindow):
         treffer = [t for t in tabs if wort.lower() in t.titel.lower()
                    or (len(wort) >= 6 and (t.sid or "").startswith(wort))]
         if len(treffer) != 1:
-            raise ValueError(("Mehrere Tabs passen: " if treffer else "Kein Tab passt: ")
+            raise ValueError((tr("Mehrere Tabs passen: ") if treffer else tr("Kein Tab passt: "))
                              + (", ".join(t.titel for t in treffer) or wort))
         return treffer[0]
 
@@ -2271,53 +2325,55 @@ class Fenster(Gtk.ApplicationWindow):
         if a == "neu":
             ordner = os.path.realpath(os.path.expanduser(b.get("ordner") or STANDARD_ORDNER))
             if not os.path.isdir(ordner):
-                raise ValueError(f"Ordner gibt es nicht: {ordner}")
+                raise ValueError(tr("Ordner gibt es nicht: {0}", ordner))
             name = " ".join((b.get("name") or "").split())[:60] or (
                 "Session " + dt.datetime.now().strftime("%H:%M"))
             t = self.neuer_tab(ordner, None, name, b.get("modell"), fern=name, vorn=False)
             if not t:
-                raise ValueError("Gerade läuft ein Kontowechsel, bitte gleich nochmal.")
+                raise ValueError(tr("Gerade läuft ein Kontowechsel, bitte gleich nochmal."))
             if b.get("auftrag"):
-                self.plane({"name": "Auftrag", "text": b["auftrag"]}, time.time(), 0, t)
-            return f"Session „{name}“ startet in {ordner}."
+                self.plane({"name": tr("Auftrag"), "text": b["auftrag"]}, time.time(), 0, t)
+            return tr("Session „{0}“ startet in {1}.", name, ordner)
         if a == "oeffne":
             return self.befehl_oeffne(b["session"])
         if a == "makro":
             m = [m for m in self.makros if b["makro"].lower() in m["name"].lower()]
             if len(m) != 1:
-                raise ValueError("Makros: " + (", ".join(
-                    x["name"] for x in m or self.makros) or "keine gespeichert"))
+                raise ValueError(tr("Makros: ") + (", ".join(
+                    x["name"] for x in m or self.makros) or tr("keine gespeichert")))
             t = self.finde_tab(b["tab"]) if b.get("tab") else None
             self.plane(m[0], time.time(), 0, t)
-            return f"„{m[0]['name']}“ startet in: {t.titel if t else 'neue Session'}"
+            return tr("„{0}“ startet in: {1}",
+                      m[0]['name'], t.titel if t else tr('neue Session'))
         if a == "neustart":
             return self.befehl_neustart(b.get("trotzdem"))
         t = self.finde_tab(b["tab"])
         if a == "sende":
-            self.plane({"name": "Vom Handy", "text": b["text"]}, time.time(), 0, t)
-            return f"An „{t.titel}“: " + (
-                "wird gleich abgeschickt." if t.kann_empfangen() and not t.im_limit()
+            self.plane({"name": tr("Vom Handy"), "text": b["text"]}, time.time(), 0, t)
+            return tr("An „{0}“: ", t.titel) + (
+                tr("wird gleich abgeschickt.") if t.kann_empfangen() and not t.im_limit()
                 and not self.lauf_von(t)
-                else "wird abgeschickt, sobald die Session bereit ist.")
+                else tr("wird abgeschickt, sobald die Session bereit ist."))
         if a == "zeige":
-            text = sitzungen.letzte_antwort(t.sid) or "(noch keine Antwort)"
+            text = sitzungen.letzte_antwort(t.sid) or tr("(noch keine Antwort)")
             return (f"{t.titel} – {self.zustand(t)}\n\n"
                     + ("… " + text[-6000:] if len(text) > 6000 else text))
         if a == "stopp":
             if t.status != "busy":
-                raise ValueError(f"„{t.titel}“ arbeitet gerade nicht.")
+                raise ValueError(tr("„{0}“ arbeitet gerade nicht.", t.titel))
             t.t.feed_child(b"\x1b")
-            return f"„{t.titel}“ wurde unterbrochen (Esc)."
+            return tr("„{0}“ wurde unterbrochen (Esc).", t.titel)
         if a == "schliesse":
             if t.status in ("busy", "shell", "waiting") and not b.get("trotzdem"):
-                raise ValueError(f"„{t.titel}“ ist nicht fertig ({self.zustand(t)}). "
-                                 "Nur mit --trotzdem, wenn der Nutzer das will.")
+                raise ValueError(tr("„{0}“ ist nicht fertig ({1}). Nur mit --trotzdem, wenn "
+                                    "der Nutzer das will.",
+                                    t.titel, self.zustand(t)))
             t.status = "idle" if t.pid else t.status
             self.tab_schliessen(t)
-            return f"„{t.titel}“ wird geschlossen, der Verlauf bleibt erhalten."
+            return tr("„{0}“ wird geschlossen, der Verlauf bleibt erhalten.", t.titel)
         if a == "merke":
             if not t.sid or not sitzungen.transkript(t.sid):
-                raise ValueError("Die Session ist noch leer.")
+                raise ValueError(tr("Die Session ist noch leer."))
             p = self.spaeter_von(t.sid)
             if p:
                 p.update(name=b.get("name") or p["name"], notiz=b.get("notiz") or p["notiz"])
@@ -2325,32 +2381,36 @@ class Fenster(Gtk.ApplicationWindow):
                 self.zeige_spaeter()
             elif not self.merke_session({"id": t.sid, "cwd": t.cwd},
                                         b.get("name") or t.titel, b.get("notiz") or ""):
-                raise ValueError("Konnte die Session nicht merken.")
-            return "Liegt unter „Für später“."
-        raise ValueError(f"Unbekannter Befehl: {a}")
+                raise ValueError(tr("Konnte die Session nicht merken."))
+            return tr("Liegt unter „Für später“.")
+        raise ValueError(tr("Unbekannter Befehl: {0}", a))
 
     def befehl_neustart(self, trotzdem):
         if self.neustart_ab:
-            return "Der Neustart läuft schon."
+            return tr("Der Neustart läuft schon.")
         if self.wechsel:
-            raise ValueError("Gerade läuft ein Kontowechsel, bitte gleich nochmal.")
-        warnung = [f"- „{t.titel}“: {self.zustand(t)}, wird unterbrochen"
+            raise ValueError(tr("Gerade läuft ein Kontowechsel, bitte gleich nochmal."))
+        warnung = [tr("- „{0}“: {1}, wird unterbrochen", t.titel, self.zustand(t))
                    for t in self.tabs() if not t.zentrale
                    and (t.status in ("busy", "shell", "waiting") or not t.sid and t.pid
                         and t.status == "start")]
-        warnung += [f"- Kette „{l['name']}“ hält an und muss danach am PC fortgesetzt werden"
+        warnung += [tr("- Kette „{0}“ hält an und muss danach am PC fortgesetzt werden",
+                       l['name'])
                     for l in self.laeufe if not l.get("pause")]
-        warnung += [f"- Geplant „{p['name']}“ ist gleich dran und würde verpasst"
+        warnung += [tr("- Geplant „{0}“ ist gleich dran und würde verpasst", p['name'])
                     for p in self.zeitplan if not p.get("verpasst")
                     and p["faellig"] < time.time() + NEUSTART_PAUSE + 60]
         if warnung and not trotzdem:
-            raise ValueError("NICHT neu gestartet, es läuft noch etwas:\n" + "\n".join(warnung)
-                             + "\nMit --trotzdem geht es ohne Rücksicht darauf.")
+            raise ValueError(tr("NICHT neu gestartet, es läuft noch "
+                                "etwas:\n") + "\n".join(warnung)
+                             + tr("\nMit --trotzdem geht es ohne Rücksicht darauf."))
         self.neustart_ab = time.time()
         GLib.timeout_add(500, self.neustart)
-        return (f"Das Cockpit beendet sich gleich und ist in etwa {dauer(NEUSTART_PAUSE)} "
-                "wieder da. Alle Tabs kommen zurück; die Zentrale erscheint als neue Session."
-                + ("\nUnterbrochen:\n" + "\n".join(warnung) if warnung else ""))
+        return (tr("Das Cockpit beendet sich gleich und ist in etwa {0} wieder da. Alle Tabs "
+                   "kommen "
+                   "zurück; die Zentrale erscheint als neue Session.",
+                   dauer(NEUSTART_PAUSE))
+                + (tr("\nUnterbrochen:\n") + "\n".join(warnung) if warnung else ""))
 
     def neustart(self):
         """Wartet, bis die Zentrale ihre Antwort zu Ende geschrieben hat."""
@@ -2368,15 +2428,15 @@ class Fenster(Gtk.ApplicationWindow):
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as e:
             self.neustart_ab = None
-            self.melde(f"Neustart ging nicht: {e}", warnung=True)
+            self.melde(tr("Neustart ging nicht: {0}", e), warnung=True)
             return False
         self.schluss()
         return False
 
     def zustand(self, t):
         if t.im_limit():
-            return "Limit bis " + dt.datetime.fromtimestamp(t.limit["reset"]).strftime("%H:%M")
-        return PUNKT.get(t.status, PUNKT["idle"])[1]
+            return tr("Limit bis ") + dt.datetime.fromtimestamp(t.limit["reset"]).strftime("%H:%M")
+        return tr(PUNKT.get(t.status, PUNKT["idle"])[1])
 
     def befehl_liste(self):
         z = ["Tabs:"]
@@ -2384,16 +2444,17 @@ class Fenster(Gtk.ApplicationWindow):
         for i, t in enumerate(tabs, 1):
             l = self.lauf_von(t, aktiv=False)
             z.append(f"{i}. {t.titel} – {self.zustand(t)} – {t.cwd.replace(HOME, '~', 1)}"
-                     + (f" – Kette „{l['name']}“ Schritt {l['nr'] + 1}/{len(l['schritte'])}"
-                        + (f", ANGEHALTEN: {l['pause']}" if l.get("pause") else "")
+                     + (tr(" – Kette „{0}“ Schritt {1}/{2}",
+                           l['name'], l['nr'] + 1, len(l['schritte']))
+                        + (tr(", ANGEHALTEN: {0}", tr(l['pause'])) if l.get("pause") else "")
                         if l else ""))
         for p in self.zeitplan:
             rest = p["faellig"] - time.time()
-            z.append(f"Geplant: {p['name']} → {p['titel']}, " + (
-                "verpasst" if p.get("verpasst") else f"in {dauer(rest)}" if rest > 0
-                else p.get("wartet", "gleich")))
-        z.append("Makros: " + (", ".join(m["name"] for m in self.makros) or "keine"))
-        z.append(f"Für später: {len(self.spaeter)}")
+            z.append(tr("Geplant: {0} → {1}, ", p['name'], tr(p['titel'])) + (
+                tr("verpasst") if p.get("verpasst") else f"in {dauer(rest)}" if rest > 0
+                else tr(p.get("wartet", "gleich"))))
+        z.append(tr("Makros: ") + (", ".join(m["name"] for m in self.makros) or tr("keine")))
+        z.append(tr("Für später: {0}", len(self.spaeter)))
         return "\n".join(z)
 
     def befehl_suche(self, suche, nur_spaeter):
@@ -2406,7 +2467,7 @@ class Fenster(Gtk.ApplicationWindow):
         w = suche.lower().split()
         treffer = [x for x in alle if all(y in f"{x[1]} {x[3]}".lower() for y in w)]
         return "\n".join(f"{i[:8]}  {n} ({wann(z)})" + (f"\n    {t}" if t else "")
-                         for i, n, z, t in treffer[:20]) or "Nichts gefunden."
+                         for i, n, z, t in treffer[:20]) or tr("Nichts gefunden.")
 
     def befehl_oeffne(self, wort):
         alle = [("spaeter", p["sid"], p["name"], p) for p in self.spaeter]
@@ -2415,20 +2476,21 @@ class Fenster(Gtk.ApplicationWindow):
         treffer = [x for x in alle if len(wort) >= 6 and x[1].startswith(wort)] or [
             x for x in alle if wort.lower() in x[2].lower()]
         if len(treffer) != 1:
-            raise ValueError("Mehrere passen, bitte mit Kennung: " + "; ".join(
+            raise ValueError(tr("Mehrere passen, bitte mit Kennung: ") + "; ".join(
                 f"{x[1][:8]} {x[2]}" for x in treffer[:10]) if treffer
-                else f"Keine Session passt: {wort}")
+                else tr("Keine Session passt: {0}", wort))
         art, sid, name, s = treffer[0]
         if any(t.sid == sid for t in self.tabs()):
-            return f"„{name}“ ist schon offen."
+            return tr("„{0}“ ist schon offen.", name)
         if any(d["sessionId"] == sid for d in sitzungen.laufende().values()):
-            raise ValueError(f"„{name}“ läuft gerade in einem Fenster außerhalb vom Cockpit.")
+            raise ValueError(tr("„{0}“ läuft gerade in einem Fenster außerhalb vom Cockpit.",
+                                name))
         if art == "spaeter" and not sitzungen.stelle_wieder_her(
                 sid, s.get("projekt"), SPAETER):
-            raise ValueError("Von dieser Session gibt es weder Original noch Kopie.")
+            raise ValueError(tr("Von dieser Session gibt es weder Original noch Kopie."))
         if not self.neuer_tab(s["cwd"], sid, name, fern=name[:60], vorn=False):
-            raise ValueError("Gerade läuft ein Kontowechsel, bitte gleich nochmal.")
-        return f"„{name}“ wird geöffnet und erscheint gleich auf dem Handy."
+            raise ValueError(tr("Gerade läuft ein Kontowechsel, bitte gleich nochmal."))
+        return tr("„{0}“ wird geöffnet und erscheint gleich auf dem Handy.", name)
 
     # ---------- Takt ----------
     def takt(self):
@@ -2471,31 +2533,31 @@ class Fenster(Gtk.ApplicationWindow):
 
     def zeige_status(self):
         t = self.tab()
-        teile = [PUNKT.get(t.status, PUNKT["idle"])[1].capitalize(),
-                 t.cwd.replace(HOME, "~", 1)] if t else ["Keine Session offen"]
+        teile = [tr(PUNKT.get(t.status, PUNKT["idle"])[1]).capitalize(),
+                 t.cwd.replace(HOME, "~", 1)] if t else [tr("Keine Session offen")]
         warten = sum(x.status == "waiting" for x in self.tabs() if x is not t)
         if warten:
-            teile.append(f"⚠ {warten} anderer Tab wartet auf dich")
+            teile.append(tr("⚠ {0} anderer Tab wartet auf dich", warten))
         plan = [p for p in self.zeitplan if not p.get("verpasst")]
         if plan:
             p = min(plan, key=lambda p: p["faellig"])
             rest = p["faellig"] - time.time()
             teile.append(f"⏰ {p['name']}: " + (f"in {dauer(rest)}" if rest > 0
-                                               else p.get("wartet", "startet …")))
+                                               else tr(p.get("wartet", "startet …"))))
         if t and t.limit:
-            teile.append("⏳ Limit bis " + dt.datetime.fromtimestamp(
+            teile.append(tr("⏳ Limit bis ") + dt.datetime.fromtimestamp(
                 t.limit["reset"]).strftime("%H:%M") + (
-                ", macht dann weiter" if self.auto_weiter
+                tr(", macht dann weiter") if self.auto_weiter
                 and t.limit["konto"] == self.konto else ""))
         for l in self.laeufe:
             teile.append(f"🔗 {l['name']} {l['nr'] + 1}/{len(l['schritte'])}"
-                         + (" ANGEHALTEN" if l.get("pause") else
-                            f" (weiter in {dauer(self.lauf_wartezeit(l))})"
+                         + (tr(" ANGEHALTEN") if l.get("pause") else
+                            tr(" (weiter in {0})", dauer(self.lauf_wartezeit(l)))
                             if self.lauf_wartezeit(l) else ""))
         if self.ausloeser:
-            teile.append(f"⚡ {len(self.ausloeser)} Makro(s) warten auf „fertig“")
+            teile.append(tr("⚡ {0} Makro(s) warten auf „fertig“", len(self.ausloeser)))
         if self.vorgemerkt:
-            teile.append(f"Kontowechsel zu {self.vorgemerkt['name']} vorgemerkt")
+            teile.append(tr("Kontowechsel zu {0} vorgemerkt", self.vorgemerkt['name']))
         self.status.set_text("   ·   ".join(teile))
 
     # ---------- Screenshot ----------
@@ -2506,7 +2568,7 @@ class Fenster(Gtk.ApplicationWindow):
         a = t.t.get_allocation()
         bild = Gdk.pixbuf_get_from_window(t.t.get_window(), 0, 0, a.width, a.height)
         if not bild:
-            self.melde("Screenshot hat nicht geklappt.", warnung=True)
+            self.melde(tr("Screenshot hat nicht geklappt."), warnung=True)
             return
         name = re.sub(r"[^\w-]+", "-", t.titel).strip("-")[:50] or "session"
         pfad = os.path.join(BILDER, f"{dt.datetime.now():%Y-%m-%d_%H-%M-%S}_{name}.png")
@@ -2514,11 +2576,11 @@ class Fenster(Gtk.ApplicationWindow):
             os.makedirs(BILDER, exist_ok=True)
             bild.savev(pfad, "png", [], [])
         except (OSError, GLib.Error) as e:
-            self.melde(f"Screenshot konnte nicht gespeichert werden: {e}", warnung=True)
+            self.melde(tr("Screenshot konnte nicht gespeichert werden: {0}", e), warnung=True)
             return
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_image(bild)
-        self.melde(f"Screenshot gespeichert und in der Zwischenablage: "
-                   f"{pfad.replace(HOME, '~', 1)}", "Claude zeigen",
+        self.melde(tr("Screenshot gespeichert und in der Zwischenablage: {0}",
+                      pfad.replace(HOME, '~', 1)), tr("Claude zeigen"),
                    lambda: self.tab() and self.tab().fuege_ein(shlex.quote(pfad) + " "))
 
 

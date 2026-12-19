@@ -3,7 +3,7 @@
 *[English version](README.md)*
 
 **Claude-Cockpit** ist ein kleines Programm für Linux, in dem [Claude Code](https://code.claude.com) in Tabs läuft –
-mit Session-Liste, Wächter, Makros, Workflow-Ketten und Kontowechsel. Oberfläche auf Deutsch.
+mit Session-Liste, Wächter, Makros, Workflow-Ketten und Kontowechsel. Oberfläche auf Deutsch und Englisch.
 
 ![Makrokette bearbeiten](docs/kette.png)
 
@@ -38,9 +38,9 @@ Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code 
 - **Konto:** Logins speichern und wechseln. Beim Wechsel werden die Tabs beendet, der Login getauscht
   und dieselben Sessions wieder geöffnet. Alle Konten nutzen dasselbe ~/.claude.
 - **Modell:** schickt `/model …` an die aktuelle Session (wird auch Standard für neue Sessions).
-- **Makros:** Befehle als Knopf speichern oder planen (in X Min, um Uhrzeit, alle X Min).
+- **Makros:** Bitten an Claude als Knopf speichern oder planen (in X Min, um Uhrzeit, alle X Min).
   Läuft nur, solange das Cockpit offen ist. Wartet, bis die Session bereit ist, und beantwortet nie Rückfragen.
-  Auch „wenn eine Session fertig ist“: A fertig → Befehl an A, B oder eine neue Session, 1 bis 99 Mal.
+  Auch „wenn eine Session fertig ist“: A fertig → Bitte an A, B oder eine neue Session, 1 bis 99 Mal.
   Limit, Fehler, Abbruch mit Esc und noch laufende Hintergrundbefehle zählen nicht als fertig.
   Fertige Makros/Ketten als `*.json` in ~/.config/claude-cockpit/makros-neu werden von selbst übernommen.
 - **Makroketten:** mehrere Schritte nacheinander, jeweils in derselben oder einer neuen Session. Jeder Schritt startet
@@ -50,6 +50,8 @@ Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code 
   selbst weiter, schickt es „mach weiter“. Abschaltbar im Makro-Menü; gilt nur für das Konto, das im Limit war.
 - **Glocke (Wächter):** Meldung und Ton, wenn ein Tab fertig ist oder etwas von dir braucht. Klick auf die
   Meldung springt zum Tab; ungesehene Tabs sind fett. Der Tab, den du gerade ansiehst, wird nicht gemeldet.
+- **Sprache:** Knopf oben (DE/EN), wechselt sofort und lässt die Sessions in Ruhe. Beim ersten Start gilt die
+  Systemsprache. Die Zentrale bekommt die neue Sprache beim nächsten Start.
 - **Kamera:** Bild der sichtbaren Session nach ~/Bilder/Claude-Screenshots und in die Zwischenablage.
 
 Tasten: Strg+Umschalt+T neu, +W schließen, +S Screenshot, +C/+V kopieren/einfügen,
@@ -63,7 +65,7 @@ Strg+Bild auf/ab Tab wechseln, Strg +/-/0 Schriftgröße, F9 Liste, Strg+Klick �
 - Eigene Daten liegen in `~/.config/claude-cockpit`. Der Ordner `konten/` enthält die Logins **unverschlüsselt**
   (nur für dich lesbar, wie bei Claude Code selbst unter Linux): nie weitergeben oder hochladen.
   In `spaeter/` liegen Kopien der gemerkten Gespräche.
-- Makros und Ketten schicken Befehle ohne Nachfrage ab und verbrauchen dein Limit. Es gelten die Nutzungsbedingungen
+- Makros und Ketten schicken Bitten ohne Nachfrage ab und verbrauchen dein Limit. Es gelten die Nutzungsbedingungen
   von Anthropic.
 
 ## Makro-Dateien
@@ -75,12 +77,13 @@ Eine `*.json` in `~/.config/claude-cockpit/makros-neu` wird von selbst übernomm
 Mit Fake-Home und Fake-Claude, ohne echte Logins:
 
     python3 tests/test_basis.py
-    Xephyr :41 -screen 1300x900 & DISPLAY=:41 python3 tests/test_gui.py
+    Xvfb :41 -screen 0 1300x900x24 & DISPLAY=:41 python3 tests/test_gui.py
     DISPLAY=:41 python3 tests/test_ketten.py
     DISPLAY=:41 python3 tests/test_spaeter.py
     DISPLAY=:41 python3 tests/test_zentrale.py
     DISPLAY=:41 python3 tests/test_neustart.py
     DISPLAY=:41 python3 tests/test_tabs.py
+    DISPLAY=:41 python3 tests/test_sprache.py
 
 ## Lizenz
 

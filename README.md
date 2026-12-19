@@ -3,7 +3,8 @@
 *[Deutsche Version](README.de.md)*
 
 **Claude-Cockpit** is a small Linux desktop program that runs [Claude Code](https://code.claude.com) in tabs, with a
-session list, notifications, macros, workflow chains and account switching. **The user interface is in German.**
+session list, notifications, macros, workflow chains and account switching. The user interface is available in English
+and German.
 
 ![Editing a macro chain](docs/kette.png)
 
@@ -25,11 +26,13 @@ session list, notifications, macros, workflow chains and account switching. **Th
 - **For later:** bookmark unfinished sessions with a name, note and date. The cockpit keeps its own copy and restores
   the session if Claude Code has cleaned it up (by default after 30 days). It stays until you tick it off.
 - **Watcher:** desktop notification and sound when a session finishes or needs your input.
-- **Macros:** saved commands, run now, at a time, every X minutes, or when another session finishes.
+- **Macros:** saved requests to Claude, run now, at a time, every X minutes, or when another session finishes.
 - **Macro chains** for workflows: each step in the same or a new session, started when the previous step is done,
   X minutes later, or X minutes after it started. Chains stop on errors or Esc and wait during usage limits.
 - **Continue after a usage limit:** if Claude Code does not resume by itself after the reset, the cockpit nudges it.
 - **Accounts:** store several logins and switch; open tabs are resumed, all logins share the same `~/.claude`.
+- **Language** button (DE/EN) in the header: switches at once without touching your sessions. The first start follows
+  your system language. The hub picks up the new language the next time it starts.
 - **Model** button and **screenshot** of the current session.
 
 ## Install
@@ -49,7 +52,7 @@ Tested on Linux Mint 22 (Cinnamon, X11) with Claude Code 2.1.353. Claude Code mu
 - Its data lives in `~/.config/claude-cockpit`. The `konten/` folder holds the logins **unencrypted** (readable only by
   you, like Claude Code itself on Linux). Never share or upload it.
   `spaeter/` holds copies of bookmarked conversations.
-- Macros and chains send commands without asking and use up your limit. Anthropic's terms apply.
+- Macros and chains send requests without asking and use up your limit. Anthropic's terms apply.
 - Macro files (`*.json`) dropped into `~/.config/claude-cockpit/makros-neu` are imported automatically, see
   [docs/beispiel-makros.json](docs/beispiel-makros.json).
 

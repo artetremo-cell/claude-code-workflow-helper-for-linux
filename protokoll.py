@@ -10,6 +10,7 @@ import time
 
 import konten
 import sitzungen
+from sprache import tr
 
 LISTE = os.path.join(konten.BASIS, "zentrale-sessions")   # eine Session-ID je Zeile
 ORDNER = os.path.join(konten.BASIS, "zentrale-protokoll")
@@ -56,14 +57,14 @@ def lies(pfad):
             if d.get("type") == "user":
                 text = sitzungen._prompt(d)
                 if text:
-                    zeilen.append(f"[{uhr}] Du: {text}")
+                    zeilen.append(tr("[{0}] Du: {1}", uhr, text))
             elif d.get("type") == "assistant":
                 c = (d.get("message") or {}).get("content")
                 for t in c if isinstance(c, list) else []:
                     if not isinstance(t, dict):
                         continue
                     if t.get("type") == "text" and (t.get("text") or "").strip():
-                        zeilen.append(f"[{uhr}] Zentrale: {t['text'].strip()}")
+                        zeilen.append(tr("[{0}] Zentrale: {1}", uhr, t['text'].strip()))
                     elif t.get("type") == "tool_use":
                         e = t.get("input") if isinstance(t.get("input"), dict) else {}
                         was = str(e.get("command") or e.get("file_path") or "")

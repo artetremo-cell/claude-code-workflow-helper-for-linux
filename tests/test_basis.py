@@ -90,6 +90,36 @@ class T(unittest.TestCase):
         self.assertEqual((n, t.count("===")), ("zentrale-2026-12.txt", 1))
         for x in ("Du: Mach Neustart", "→ Cockpit: neustart", "Zentrale: Läuft", alt): self.assertEqual(t.count(x), 1, t)
         self.assertNotIn("GEHEIM", t); self.assertEqual(os.stat(p.ORDNER + "/" + n).st_mode & 0o777, 0o600)
+    def test_jeder_text_ist_uebersetzt(self):
+        import ast, re, sprache
+        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."); n = 0
+        for datei in ("cockpit.py", "konten.py", "protokoll.py", "steuern.py"):
+            baum = ast.parse(open(os.path.join(d, datei)).read())
+            drin = set()
+            for x in ast.walk(baum):
+                if isinstance(x, ast.Call) and getattr(x.func, "id", "") == "tr":
+                    drin |= {id(y) for y in ast.walk(x)}
+                    if isinstance(x.args[0], ast.Constant):
+                        n += 1; self.assertIn(x.args[0].value, sprache.EN, f"{datei}:{x.lineno}")
+            for x in ast.walk(baum):        # Oberflächentext ohne tr()
+                if isinstance(x, ast.Call) and getattr(x.func, "attr", getattr(x.func, "id", "")) in (
+                        "label", "melde", "frage", "set_tooltip_text", "zeilenknopf", "iconknopf", "knopf", "KontoFehler"):
+                    for a in x.args:
+                        if id(a) not in drin and isinstance(a, (ast.Constant, ast.JoinedStr)):
+                            t = a.value if isinstance(a, ast.Constant) else "".join(v.value for v in a.values if isinstance(v, ast.Constant))
+                            if isinstance(t, str): self.assertFalse(re.search("[äöüßÄÖÜ„]|[a-z] [a-z]", t), f"{datei}:{a.lineno} {t}")
+        self.assertGreater(n, 250); feld = lambda t: sorted(set(re.findall(r"\{\d[^}]*\}", t)))
+        for a, b in sprache.EN.items(): self.assertEqual(feld(a), feld(b), a); self.assertFalse(re.search("[äöüßÄÖÜ„]", b) and a != "Switch to English", b)
+    def test_sprache_wahl(self):
+        import sprache as l; alt = dict(os.environ)
+        try:
+            for x in ("LC_ALL", "LC_MESSAGES"): os.environ.pop(x, 0)
+            for lang, soll in (("de_AT.UTF-8", "de"), ("en_US.UTF-8", "en"), ("fr_FR", "en"), ("", "en")):
+                os.environ["LANG"] = lang; l.lade({}); self.assertEqual(l.aktuell, soll)
+            l.lade({"sprache": "de"}); self.assertEqual(l.tr("Für später ({0})", 2), "Für später (2)")
+            l.lade({"sprache": "quatsch"}); self.assertEqual(l.aktuell, "en"); self.assertEqual(l.tr("Für später ({0})", 2), "For later (2)")
+            self.assertEqual(l.tr("{unbekannt} Name"), "{unbekannt} Name")
+        finally: os.environ.clear(); os.environ.update(alt); l.setze("de")
     def test_session_lesen_grosse_datei(self):
         d = s.PROJEKTE + "/-a-b"; os.makedirs(d)
         with open(d + "/x.jsonl", "w") as f:

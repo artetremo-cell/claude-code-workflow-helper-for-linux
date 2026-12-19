@@ -2,6 +2,7 @@
 import json, os, sys, tempfile, time, traceback
 D = os.path.dirname(os.path.abspath(__file__)); H = tempfile.mkdtemp(prefix="cockpit-")
 os.environ.update(HOME=H, COCKPIT_CLAUDE=D + "/fake_claude.py", COCKPIT_ID="x.test.Cockpit" + str(os.getpid()))
+os.environ.pop("LC_ALL", 0); os.environ.pop("LC_MESSAGES", 0); os.environ["LANG"] = "de_DE.UTF-8"
 sys.path.insert(0, D + "/.."); os.makedirs(H + "/.claude")
 json.dump({"claudeAiOauth": {"accessToken": "a", "refreshToken": "ra", "accountUuid": "aaa", "subscriptionType": "pro"}}, open(H + "/.claude/.credentials.json", "w"))
 json.dump({"oauthAccount": {"accountUuid": "aaa", "emailAddress": "eins@x"}, "projects": {}}, open(H + "/.claude.json", "w"))
