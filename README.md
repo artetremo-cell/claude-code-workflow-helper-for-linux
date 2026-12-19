@@ -14,6 +14,10 @@ session list, notifications, macros, workflow chains and account switching. **Th
 
 - **Tabs** with a status light per session: ready, working, waiting for you, background task running. Reopened on start.
 - **Session list** with search: everything `/resume` knows, double-click to open.
+- **Hub tab** (phone button in the header, can be switched on and off, off by default): a permanent first tab with Remote Control. From your phone you can open new sessions,
+  resume old ones, send messages, check on, stop and close sessions and start macros. New sessions show up on the phone
+  by themselves. It starts fresh on every launch. Anyone with access to your Claude account can control your PC
+  through it, so protect that account well.
 - **For later:** bookmark unfinished sessions with a name, note and date. The cockpit keeps its own copy and restores
   the session if Claude Code has cleaned it up (by default after 30 days). It stays until you tick it off.
 - **Watcher:** desktop notification and sound when a session finishes or needs your input.
@@ -31,7 +35,7 @@ Tested on Linux Mint 22 (Cinnamon, X11) with Claude Code 2.1.353. Claude Code mu
     sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 gir1.2-notify-0.7
     git clone https://github.com/artetremo-cell/claude-code-workflow-helper-for-linux.git
     cd claude-code-workflow-helper-for-linux
-    ./install.sh ~/my-work-folder
+    ./install.sh ~/my-work-folder --zentrale --autostart   # both flags optional
 
 ## Good to know
 

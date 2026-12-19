@@ -217,6 +217,29 @@ def ende(sid):
     return erg
 
 
+def letzte_antwort(sid):
+    """Text der letzten Antwort von Claude oder ''."""
+    pfad = transkript(sid) if sid else None
+    if not pfad:
+        return ""
+    with open(pfad, "rb") as f:
+        groesse = f.seek(0, 2)
+        f.seek(max(0, groesse - 4 * BLOCK))
+        zeilen = _zeilen(f.read(), groesse > 4 * BLOCK)
+    for z in reversed(zeilen):
+        try:
+            d = json.loads(z)
+        except ValueError:
+            continue
+        if isinstance(d, dict) and d.get("type") == "assistant" and not d.get("isSidechain"):
+            c = (d.get("message") or {}).get("content")
+            text = "\n".join(t.get("text", "") for t in c if isinstance(t, dict)
+                             and t.get("type") == "text") if isinstance(c, list) else str(c)
+            if text.strip():
+                return text.strip()
+    return ""
+
+
 def _lebt(pid, start):
     try:
         with open(f"/proc/{pid}/stat") as f:

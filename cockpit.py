@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import konten  # noqa: E402
 import sitzungen  # noqa: E402
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 HOME = os.path.expanduser("~")
 CLAUDE = os.environ.get("COCKPIT_CLAUDE") or os.path.join(HOME, ".local/bin/claude")
 if not os.path.exists(CLAUDE):
@@ -36,6 +36,22 @@ if "--ordner" in sys.argv[:-1]:
         sys.argv[sys.argv.index("--ordner") + 1]))
     if not os.path.isdir(STANDARD_ORDNER):
         STANDARD_ORDNER = HOME
+# Fester erster Tab, der per Remote Control das ganze Cockpit bedient. Der Schalter im
+# Programm hat Vorrang, --zentrale gilt nur, solange er nie benutzt wurde.
+ZENTRALE = "--zentrale" in sys.argv
+STEUERUNG = os.path.join(konten.BASIS, "steuerung")
+STEUERN = os.path.join(os.path.dirname(os.path.realpath(__file__)), "steuern.py")
+ZENTRALE_AUFTRAG = f"""Du bist die Zentrale des Claude-Cockpits, eines Programms, das auf diesem PC \
+mehrere Claude-Code-Sessions in Tabs verwaltet. Der Nutzer schreibt dir meist vom Handy per Remote Control.
+Deine Aufgabe ist, das Cockpit für ihn zu bedienen. Dafür gibt es genau ein Werkzeug, das du mit Bash aufrufst:
+python3 {shlex.quote(STEUERN)} BEFEHL
+Alle Befehle zeigt es mit --help; ruf das einmal auf, bevor du es zum ersten Mal benutzt.
+- Größere Arbeit (programmieren, recherchieren, prüfen) machst du nicht selbst, sondern öffnest dafür eine neue
+  Session mit 'neu' und gibst den Auftrag vollständig und möglichst wörtlich weiter. Sie erscheint von selbst auf dem
+  Handy unter ihrem Namen. Gib ihr einen kurzen, klaren Namen.
+- Kleine Fragen beantwortest du direkt.
+- Schließe oder unterbrich Sessions nur, wenn der Nutzer es sagt. Starte das Cockpit selbst nie neu und beende es nie.
+- Antworte kurz und gut lesbar fürs Handy, in der Sprache des Nutzers, ohne breite Tabellen."""
 # Hier abgelegte *.json (Liste von Makros/Ketten) übernimmt das Cockpit von selbst
 NEUE_MAKROS = os.path.join(konten.BASIS, "makros-neu")
 SPAETER = os.path.join(konten.BASIS, "spaeter")   # Kopien der gemerkten Sessions
@@ -103,8 +119,13 @@ def label(text, klasse=None, **kw):
 class Tab(Gtk.Box):
     """Ein Terminal mit einem Claude-Prozess."""
 
-    def __init__(self, fenster, cwd, sid=None, titel=None, modell=None):
+    def __init__(self, fenster, cwd, sid=None, titel=None, modell=None,
+                 zentrale=False, fern=None):
         super().__init__()
+        self.zentrale = zentrale
+        self.fern = fern          # Name fürs Handy: Remote Control sicher einschalten
+        self.ohne_rc_seit = None
+        self.neustarts = 0
         self.f, self.cwd, self.sid, self.modell = fenster, cwd, sid, modell
         self.titel = titel or "Neue Session"
         self.pid, self.status, self.seit = None, "start", time.time()
@@ -154,7 +175,7 @@ class Tab(Gtk.Box):
         zu.set_relief(Gtk.ReliefStyle.NONE)
         zu.set_tooltip_text("Tab schließen (Session bleibt in der Liste)")
         zu.connect("clicked", lambda *_: self.f.tab_schliessen(self))
-        for w in (self.punkt, self.name, zu):
+        for w in (self.punkt, self.name) + (() if zentrale else (zu,)):
             kopf.pack_start(w, False, False, 0)
         self.kopf.show_all()
         self.zeige_kopf()
@@ -163,6 +184,9 @@ class Tab(Gtk.Box):
     def kopf_maus(self, _w, ev):
         if ev.button != 3:
             return False
+        if self.zentrale:
+            self.f.menue(ev, (("Zurücksetzen (frisch anfangen)", self.beende),))
+            return True
         self.f.menue(ev, (
             ("Für später merken …", lambda: self.f.merke_tab(self)),
             ("Tab schließen", lambda: self.f.tab_schliessen(self))))
@@ -177,6 +201,14 @@ class Tab(Gtk.Box):
 
     def starte(self):
         argv = [CLAUDE]
+        if self.zentrale:       # fängt immer frisch an
+            self.sid = self.limit = self.ohne_rc_seit = None
+            argv += ["--remote-control", "Zentrale", "--name", "Zentrale", "--append-system-prompt",
+                     ZENTRALE_AUFTRAG, "--allowedTools",
+                     f"Bash(python3 {shlex.quote(STEUERN)} *)"]
+        elif self.fern:
+            # --name: sonst benennt Claude die Session nach kurzer Zeit selbst um
+            argv += ["--remote-control", self.fern, "--name", self.fern]
         if self.sid and sitzungen.transkript(self.sid):
             argv += ["--resume", self.sid]
         if self.modell:
@@ -220,11 +252,33 @@ class Tab(Gtk.Box):
         self.zeige_kopf()
         if self.geparkt:
             self.f.pruefe_wechsel()
+        elif self.zentrale and not self.schliessen:
+            # soll immer erreichbar sein; bei Dauerfehlern langsamer werden
+            self.neustarts = self.neustarts + 1 if time.time() - self.seit < 60 else 0
+            self.t.reset(True, True)
+            GLib.timeout_add(min(1000 * 2 ** self.neustarts, 300000), self.neu_anlaufen)
         elif self.schliessen or (code == 0 and time.time() - self.seit > 3):
             self.f.tab_entfernen(self)
         else:
             self.t.feed("\r\n\x1b[1m— Claude wurde beendet. Enter = diese Session "
                         "neu starten —\x1b[0m\r\n".encode())
+
+    def neu_anlaufen(self):
+        if not self.pid and self.status == "ende" and not self.schliessen \
+                and not self.f.beendet \
+                and not self.f.wechsel:
+            self.starte()
+        return False
+
+    def pruefe_rc(self, d):
+        """Zentrale ohne Remote Control ist nutzlos: nach 5 Minuten neu starten."""
+        if d.get("bridgeSessionId") or self.status != "idle":
+            self.ohne_rc_seit = None
+        elif not self.ohne_rc_seit:
+            self.ohne_rc_seit = time.time()
+        elif time.time() - self.ohne_rc_seit > 300:
+            self.ohne_rc_seit = time.time()
+            self.beende()
 
     def aktualisiere(self, laufend):
         """Status, Session-ID und Namen aus Claudes eigener Statusdatei holen."""
@@ -232,6 +286,8 @@ class Tab(Gtk.Box):
         if not d:
             return
         alt = (self.status, self.titel, self.sid)
+        if self.zentrale:
+            self.pruefe_rc(d)
         self.sid = d.get("sessionId") or self.sid
         self.status = d.get("status") or "idle"
         self.stempel = (d.get("statusUpdatedAt") or 0) / 1000
@@ -259,7 +315,8 @@ class Tab(Gtk.Box):
             self.fertig_ab = None
             self.abgeschlossen()
         gemerkt = self.f.spaeter_von(self.sid)
-        self.titel = (gemerkt and gemerkt["name"]) or d.get("name") or self.titel
+        self.titel = ((self.zentrale and "Zentrale") or (gemerkt and gemerkt["name"])
+                      or d.get("name") or self.titel)
         if self.status in ("idle", "shell"):
             self.bereit_seit = self.bereit_seit or time.time()
         else:
@@ -425,6 +482,7 @@ class Fenster(Gtk.ApplicationWindow):
         verpasst = [p for p in self.zeitplan if p["faellig"] < time.time()]
         for p in verpasst:
             p["verpasst"] = True
+        self.stelle_zentrale_her()
         offen = self.z.get("tabs", [])
         if offen:
             laufend = {d["sessionId"] for d in sitzungen.laufende().values()}
@@ -436,7 +494,7 @@ class Fenster(Gtk.ApplicationWindow):
                     neu.limit = t.get("limit")
                     if neu.limit and time.time() - neu.limit["reset"] > 86400:
                         neu.limit = None
-        if not self.tabs():
+        if not [t for t in self.tabs() if not t.zentrale]:
             self.neuer_tab()
         self.nb.set_current_page(min(self.z.get("aktiv", 0), self.nb.get_n_pages() - 1))
         self.merke()
@@ -487,6 +545,9 @@ class Fenster(Gtk.ApplicationWindow):
         self.b_makro = self.knopf("alarm-symbolic", "Makros",
                                   "Makros erstellen, starten und planen", menue=True)
         self.b_makro.set_popover(self.popover(self.fuelle_makros))
+        self.b_handy = self.knopf("phone-symbolic", "",
+                                  "Zentrale: Cockpit vom Handy aus bedienen", menue=True)
+        self.b_handy.set_popover(self.popover(self.fuelle_zentrale))
         merk = self.knopf("bookmark-new-symbolic", "",
                           "Aktuelle Session für später merken",
                           lambda *_: self.merke_tab(self.tab()))
@@ -497,7 +558,8 @@ class Fenster(Gtk.ApplicationWindow):
                                   "Wächter: Bescheid sagen, wenn etwas fertig ist "
                                   "oder auf dich wartet", menue=True)
         self.b_wache.set_popover(self.popover(self.fuelle_wache))
-        for b in (self.b_konto, self.b_modell, self.b_makro, self.b_wache, foto, merk):
+        for b in (self.b_konto, self.b_modell, self.b_makro, self.b_wache, self.b_handy,
+                  foto, merk):
             hb.pack_end(b)
 
         self.info = Gtk.InfoBar(show_close_button=True, no_show_all=True)
@@ -548,7 +610,7 @@ class Fenster(Gtk.ApplicationWindow):
 
         self.nb = Gtk.Notebook(scrollable=True)
         self.nb.connect("switch-page", lambda *_: GLib.idle_add(self.tab_gewechselt))
-        self.nb.connect("page-reordered", lambda *_: self.merke())
+        self.nb.connect("page-reordered", lambda *_: self.umsortiert())
         paned = Gtk.Paned()
         paned.pack1(self.seite, False, False)
         paned.pack2(self.nb, True, False)
@@ -644,17 +706,26 @@ class Fenster(Gtk.ApplicationWindow):
             self.tab().t.grab_focus()
         return False
 
-    def neuer_tab(self, cwd=None, sid=None, titel=None, modell=None, merken=True):
+    def umsortiert(self):
+        for t in self.tabs()[1:]:
+            if t.zentrale:
+                self.nb.reorder_child(t, 0)     # bleibt immer vorn
+        self.merke()
+
+    def neuer_tab(self, cwd=None, sid=None, titel=None, modell=None, merken=True,
+                  fern=None, vorn=True):
         if self.wechsel:
             self.melde("Kontowechsel läuft gerade – gleich nochmal.")
             return None
-        t = Tab(self, cwd or STANDARD_ORDNER, sid, titel, modell)
+        t = Tab(self, cwd or STANDARD_ORDNER, sid, titel, modell, fern=fern)
         i = self.nb.append_page(t, t.kopf)
         self.nb.set_tab_reorderable(t, True)
-        self.nb.set_current_page(i)
+        if vorn:
+            self.nb.set_current_page(i)
         t.starte()
         if merken:
             self.merke()
+        if merken and vorn:
             GLib.idle_add(self.fokus)
         return t
 
@@ -686,7 +757,9 @@ class Fenster(Gtk.ApplicationWindow):
         return self.neuer_tab(s["cwd"], s["id"], s["titel"])
 
     def tab_schliessen(self, t):
-        if t.status in ("busy", "shell") and self.frage(
+        if t.zentrale and self.zentrale_an():
+            return
+        if not t.zentrale and t.status in ("busy", "shell") and self.frage(
                 "Session arbeitet noch", f"„{t.titel}“ ist noch nicht fertig. "
                 "Beim Schließen wird die laufende Aufgabe abgebrochen.",
                 "Trotzdem schließen") != 0:
@@ -706,6 +779,8 @@ class Fenster(Gtk.ApplicationWindow):
             t.destroy()
             self.merke()
             self.lade_liste()
+            if t.zentrale:
+                self.stelle_zentrale_her()    # inzwischen wieder eingeschaltet?
         if self.beendet and not any(x.pid for x in self.tabs()):
             self.get_application().quit()
 
@@ -725,7 +800,7 @@ class Fenster(Gtk.ApplicationWindow):
 
     def waechter(self, t, art, text):
         """art: 'fertig' oder 'frage'."""
-        if self.beendet or (self.is_active() and t is self.tab()):
+        if self.beendet or t.zentrale or (self.is_active() and t is self.tab()):
             return
         t.gesehen()
         t.neu = True
@@ -777,7 +852,7 @@ class Fenster(Gtk.ApplicationWindow):
         self.z.update(
             tabs=[{"sid": t.sid, "cwd": t.cwd, "titel": t.titel, "modell": t.modell,
                    "limit": t.limit}
-                  for t in self.tabs() if t.sid],
+                  for t in self.tabs() if t.sid and not t.zentrale],
             wache=self.wache,
             aktiv=max(self.nb.get_current_page(), 0), makros=self.makros, spaeter=self.spaeter,
             zeitplan=self.zeitplan, ausloeser=self.ausloeser,
@@ -953,8 +1028,9 @@ class Fenster(Gtk.ApplicationWindow):
     def merke_tab(self, t):
         if not t:
             return
-        if not t.sid or not sitzungen.transkript(t.sid):
-            self.melde("Diese Session ist noch leer, da gibt es nichts zu merken.")
+        if t.zentrale or not t.sid or not sitzungen.transkript(t.sid):
+            self.melde("Die Zentrale lässt sich nicht merken." if t.zentrale else
+                       "Diese Session ist noch leer, da gibt es nichts zu merken.")
             return
         self.spaeter_dialog({"id": t.sid, "cwd": t.cwd, "titel": t.titel}, t)
 
@@ -1791,6 +1867,8 @@ class Fenster(Gtk.ApplicationWindow):
 
     def loese_aus(self, t):
         """Tab t ist gerade fertig geworden."""
+        if t.zentrale:
+            return
         for a in list(self.ausloeser):
             ist_ziel = a["id"] in t.plan_ids or (a["sid"] and a["sid"] == t.sid)
             if a["egal"]:
@@ -1815,7 +1893,8 @@ class Fenster(Gtk.ApplicationWindow):
             self.merke()
 
     def makro_jetzt(self, m):
-        self.plane(m, time.time(), 0, self.tab())
+        t = self.tab()
+        self.plane(m, time.time(), 0, None if t and t.zentrale else t)
 
     def plane(self, m, faellig, alle, tab):
         """tab=None heißt: neue Session aufmachen."""
@@ -1862,11 +1941,12 @@ class Fenster(Gtk.ApplicationWindow):
         for w in (was, mins, std, mi):
             zeit.pack_start(w, False, False, 0)
         ziel = Gtk.ComboBoxText()
-        tabs = self.tabs()
+        tabs = [t for t in self.tabs() if not t.zentrale]
         for i, t in enumerate(tabs):
             ziel.append(str(i), t.titel[:50])
         ziel.append("neu", "neue Session")
-        ziel.set_active_id(str(max(self.nb.get_current_page(), 0)) if tabs else "neu")
+        ziel.set_active_id(str(tabs.index(self.tab())) if self.tab() in tabs
+                           else "0" if tabs else "neu")
         quelle = Gtk.ComboBoxText()
         for i, t in enumerate(tabs):
             quelle.append(str(i), t.titel[:50])
@@ -1983,10 +2063,213 @@ class Fenster(Gtk.ApplicationWindow):
         t.sende(p["text"])
         return True
 
+    # ---------- Zentrale ----------
+    def zentrale_an(self):
+        return bool(self.z.get("zentrale", ZENTRALE))
+
+    def stelle_zentrale_her(self):
+        if self.beendet or not self.zentrale_an() or any(t.zentrale for t in self.tabs()):
+            return
+        z = Tab(self, STANDARD_ORDNER, titel="Zentrale", modell="sonnet", zentrale=True)
+        self.nb.insert_page(z, z.kopf, 0)
+        z.starte()
+
+    def schalte_zentrale(self, an):
+        if self.wechsel:
+            self.melde("Kontowechsel läuft gerade – gleich nochmal.")
+            return False
+        self.z["zentrale"] = an
+        self.merke()
+        if an:
+            self.stelle_zentrale_her()
+        else:
+            for t in [t for t in self.tabs() if t.zentrale]:
+                self.tab_schliessen(t)
+        return True
+
+    def fuelle_zentrale(self, box, _pop):
+        h = Gtk.Box(spacing=20)
+        h.pack_start(label("Zentrale fürs Handy", "titel"), True, True, 0)
+        s = Gtk.Switch(active=self.zentrale_an(), valign=Gtk.Align.CENTER)
+        # True = Schalter bleibt, wo er war
+        s.connect("state-set", lambda _s, an: an != self.zentrale_an()
+                  and not self.schalte_zentrale(an))
+        h.pack_start(s, False, False, 0)
+        box.pack_start(h, False, False, 2)
+        box.pack_start(label(
+            "Fester erster Tab, den du in der Claude-App unter „Code“ findest. Von dort "
+            "öffnest, steuerst und schließt du Sessions auf diesem PC. Beginnt bei jedem "
+            "Start frisch.\n\nWer in dein Claude-Konto kommt, kann damit auch deinen PC "
+            "bedienen.", "klein", wrap=True, max_width_chars=46), False, False, 2)
+
+    # ---------- Fernsteuerung (steuern.py) ----------
+    def lies_befehle(self):
+        ein = os.path.join(STEUERUNG, "ein")
+        try:
+            namen = sorted(n for n in os.listdir(ein) if n.endswith(".json"))
+        except OSError:
+            return
+        for n in namen:
+            pfad = os.path.join(ein, n)
+            try:
+                alt = time.time() - os.stat(pfad).st_mtime > 30
+                b = konten.lies(pfad)
+                os.unlink(pfad)
+                if alt:         # Absender wartet längst nicht mehr
+                    continue
+                if not self.zentrale_an():
+                    raise ValueError("Die Zentrale ist im Cockpit ausgeschaltet.")
+                antwort = {"ok": True, "text": self.befehl(b)}
+            except ValueError as e:
+                antwort = {"ok": False, "text": str(e)}
+            except (OSError, KeyError, TypeError, AttributeError) as e:
+                antwort = {"ok": False, "text": f"{e.__class__.__name__}: {e}"}
+            try:
+                konten.schreibe(os.path.join(STEUERUNG, "aus", n), antwort)
+            except OSError:
+                pass
+
+    def finde_tab(self, wort):
+        """Tab nach Nummer oder Namensteil."""
+        tabs = [t for t in self.tabs() if not t.zentrale]
+        if wort.isdigit() and 1 <= int(wort) <= len(tabs):
+            return tabs[int(wort) - 1]
+        treffer = [t for t in tabs if wort.lower() in t.titel.lower()
+                   or (len(wort) >= 6 and (t.sid or "").startswith(wort))]
+        if len(treffer) != 1:
+            raise ValueError(("Mehrere Tabs passen: " if treffer else "Kein Tab passt: ")
+                             + (", ".join(t.titel for t in treffer) or wort))
+        return treffer[0]
+
+    def befehl(self, b):
+        """Führt einen Befehl aus und gibt Text zurück. Darf nie einen Dialog öffnen,
+        am PC sitzt vielleicht niemand."""
+        a = b["befehl"]
+        if a == "liste":
+            return self.befehl_liste()
+        if a in ("verlauf", "spaeter"):
+            return self.befehl_suche(b.get("suche") or "", a == "spaeter")
+        if a == "neu":
+            ordner = os.path.realpath(os.path.expanduser(b.get("ordner") or STANDARD_ORDNER))
+            if not os.path.isdir(ordner):
+                raise ValueError(f"Ordner gibt es nicht: {ordner}")
+            name = " ".join((b.get("name") or "").split())[:60] or (
+                "Session " + dt.datetime.now().strftime("%H:%M"))
+            t = self.neuer_tab(ordner, None, name, b.get("modell"), fern=name, vorn=False)
+            if not t:
+                raise ValueError("Gerade läuft ein Kontowechsel, bitte gleich nochmal.")
+            if b.get("auftrag"):
+                self.plane({"name": "Auftrag", "text": b["auftrag"]}, time.time(), 0, t)
+            return f"Session „{name}“ startet in {ordner}."
+        if a == "oeffne":
+            return self.befehl_oeffne(b["session"])
+        if a == "makro":
+            m = [m for m in self.makros if b["makro"].lower() in m["name"].lower()]
+            if len(m) != 1:
+                raise ValueError("Makros: " + (", ".join(
+                    x["name"] for x in m or self.makros) or "keine gespeichert"))
+            t = self.finde_tab(b["tab"]) if b.get("tab") else None
+            self.plane(m[0], time.time(), 0, t)
+            return f"„{m[0]['name']}“ startet in: {t.titel if t else 'neue Session'}"
+        t = self.finde_tab(b["tab"])
+        if a == "sende":
+            self.plane({"name": "Vom Handy", "text": b["text"]}, time.time(), 0, t)
+            return f"An „{t.titel}“: " + (
+                "wird gleich abgeschickt." if t.kann_empfangen() and not t.im_limit()
+                and not self.lauf_von(t)
+                else "wird abgeschickt, sobald die Session bereit ist.")
+        if a == "zeige":
+            text = sitzungen.letzte_antwort(t.sid) or "(noch keine Antwort)"
+            return (f"{t.titel} – {self.zustand(t)}\n\n"
+                    + ("… " + text[-6000:] if len(text) > 6000 else text))
+        if a == "stopp":
+            if t.status != "busy":
+                raise ValueError(f"„{t.titel}“ arbeitet gerade nicht.")
+            t.t.feed_child(b"\x1b")
+            return f"„{t.titel}“ wurde unterbrochen (Esc)."
+        if a == "schliesse":
+            if t.status in ("busy", "shell", "waiting") and not b.get("trotzdem"):
+                raise ValueError(f"„{t.titel}“ ist nicht fertig ({self.zustand(t)}). "
+                                 "Nur mit --trotzdem, wenn der Nutzer das will.")
+            t.status = "idle" if t.pid else t.status
+            self.tab_schliessen(t)
+            return f"„{t.titel}“ wird geschlossen, der Verlauf bleibt erhalten."
+        if a == "merke":
+            if not t.sid or not sitzungen.transkript(t.sid):
+                raise ValueError("Die Session ist noch leer.")
+            p = self.spaeter_von(t.sid)
+            if p:
+                p.update(name=b.get("name") or p["name"], notiz=b.get("notiz") or p["notiz"])
+                self.merke()
+                self.zeige_spaeter()
+            elif not self.merke_session({"id": t.sid, "cwd": t.cwd},
+                                        b.get("name") or t.titel, b.get("notiz") or ""):
+                raise ValueError("Konnte die Session nicht merken.")
+            return "Liegt unter „Für später“."
+        raise ValueError(f"Unbekannter Befehl: {a}")
+
+    def zustand(self, t):
+        if t.im_limit():
+            return "Limit bis " + dt.datetime.fromtimestamp(t.limit["reset"]).strftime("%H:%M")
+        return PUNKT.get(t.status, PUNKT["idle"])[1]
+
+    def befehl_liste(self):
+        z = ["Tabs:"]
+        tabs = [t for t in self.tabs() if not t.zentrale]
+        for i, t in enumerate(tabs, 1):
+            l = self.lauf_von(t, aktiv=False)
+            z.append(f"{i}. {t.titel} – {self.zustand(t)} – {t.cwd.replace(HOME, '~', 1)}"
+                     + (f" – Kette „{l['name']}“ Schritt {l['nr'] + 1}/{len(l['schritte'])}"
+                        + (f", ANGEHALTEN: {l['pause']}" if l.get("pause") else "")
+                        if l else ""))
+        for p in self.zeitplan:
+            rest = p["faellig"] - time.time()
+            z.append(f"Geplant: {p['name']} → {p['titel']}, " + (
+                "verpasst" if p.get("verpasst") else f"in {dauer(rest)}" if rest > 0
+                else p.get("wartet", "gleich")))
+        z.append("Makros: " + (", ".join(m["name"] for m in self.makros) or "keine"))
+        z.append(f"Für später: {len(self.spaeter)}")
+        return "\n".join(z)
+
+    def befehl_suche(self, suche, nur_spaeter):
+        if nur_spaeter:
+            alle = [(p["sid"], p["name"], p["abgelegt"], p["notiz"]) for p in
+                    sorted(self.spaeter, key=lambda p: -p["abgelegt"])]
+        else:
+            alle = [(s["id"], s["titel"], s["zeit"], s["letzter"][:100])
+                    for s in self.gespeichert]
+        w = suche.lower().split()
+        treffer = [x for x in alle if all(y in f"{x[1]} {x[3]}".lower() for y in w)]
+        return "\n".join(f"{i[:8]}  {n} ({wann(z)})" + (f"\n    {t}" if t else "")
+                         for i, n, z, t in treffer[:20]) or "Nichts gefunden."
+
+    def befehl_oeffne(self, wort):
+        alle = [("spaeter", p["sid"], p["name"], p) for p in self.spaeter]
+        alle += [("verlauf", s["id"], s["titel"], s) for s in self.gespeichert
+                 if not self.spaeter_von(s["id"])]
+        treffer = [x for x in alle if len(wort) >= 6 and x[1].startswith(wort)] or [
+            x for x in alle if wort.lower() in x[2].lower()]
+        if len(treffer) != 1:
+            raise ValueError("Mehrere passen, bitte mit Kennung: " + "; ".join(
+                f"{x[1][:8]} {x[2]}" for x in treffer[:10]) if treffer
+                else f"Keine Session passt: {wort}")
+        art, sid, name, s = treffer[0]
+        if any(t.sid == sid for t in self.tabs()):
+            return f"„{name}“ ist schon offen."
+        if any(d["sessionId"] == sid for d in sitzungen.laufende().values()):
+            raise ValueError(f"„{name}“ läuft gerade in einem Fenster außerhalb vom Cockpit.")
+        if art == "spaeter" and not sitzungen.stelle_wieder_her(
+                sid, s.get("projekt"), SPAETER):
+            raise ValueError("Von dieser Session gibt es weder Original noch Kopie.")
+        if not self.neuer_tab(s["cwd"], sid, name, fern=name[:60], vorn=False):
+            raise ValueError("Gerade läuft ein Kontowechsel, bitte gleich nochmal.")
+        return f"„{name}“ wird geöffnet und erscheint gleich auf dem Handy."
+
     # ---------- Takt ----------
     def takt(self):
         if self.beendet:
             return False
+        self.lies_befehle()
         laufend = sitzungen.laufende()
         for t in self.tabs():
             t.aktualisiere(laufend)

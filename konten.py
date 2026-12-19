@@ -19,7 +19,8 @@ import time
 HOME = os.path.expanduser("~")
 CRED = os.path.join(HOME, ".claude", ".credentials.json")
 CONF = os.path.join(HOME, ".claude.json")
-BASIS = os.path.join(HOME, ".config", "claude-cockpit")
+BASIS = os.environ.get("COCKPIT_BASIS") or os.path.join(
+    HOME, ".config", "claude-cockpit")
 PROFILE = os.path.join(BASIS, "konten")
 LOGIN_TMP = os.path.join(BASIS, "login-tmp")
 

@@ -17,13 +17,17 @@ Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code 
     sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 gir1.2-notify-0.7
     git clone https://github.com/artetremo-cell/claude-code-workflow-helper-for-linux.git
     cd claude-code-workflow-helper-for-linux
-    ./install.sh ~/mein-arbeitsordner
+    ./install.sh ~/mein-arbeitsordner --zentrale --autostart   # beides freiwillig
 
 ## Was es kann
 
 - **Tabs:** grün = bereit, orange = arbeitet, rot = wartet auf dich, blau = Hintergrundaufgabe läuft.
   Beim nächsten Start sind die Tabs wieder da.
 - **Liste links:** alle gespeicherten Sessions (wie /resume), mit Suche. Doppelklick öffnet.
+- **Zentrale** (Handy-Knopf oben, an- und ausschaltbar, normalerweise aus): fester erster Tab mit Remote Control. Vom Handy aus kannst du dort neue Sessions
+  öffnen, alte fortsetzen, Nachrichten schicken, nachsehen, stoppen und Makros starten. Neue Sessions erscheinen von
+  selbst einzeln auf dem Handy. Beginnt bei jedem Start frisch. Wer Zugriff auf dein Claude-Konto hat, kann damit
+  deinen PC bedienen, also das Konto gut absichern.
 - **Für später:** Session merken (Lesezeichen-Knopf oder Rechtsklick auf Tab oder Verlauf), mit Name, Notiz und
   Datum. Das Cockpit hebt eine eigene Kopie auf und holt die Session zurück, falls Claude Code sie gelöscht hat
   (das macht es normalerweise nach 30 Tagen). Weg ist sie erst, wenn du sie abhakst.
@@ -70,6 +74,7 @@ Mit Fake-Home und Fake-Claude, ohne echte Logins:
     Xephyr :41 -screen 1300x900 & DISPLAY=:41 python3 tests/test_gui.py
     DISPLAY=:41 python3 tests/test_ketten.py
     DISPLAY=:41 python3 tests/test_spaeter.py
+    DISPLAY=:41 python3 tests/test_zentrale.py
 
 ## Lizenz
 
