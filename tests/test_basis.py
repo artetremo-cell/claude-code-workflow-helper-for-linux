@@ -93,7 +93,7 @@ class T(unittest.TestCase):
     def test_jeder_text_ist_uebersetzt(self):
         import ast, re, sprache
         d = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."); n = 0
-        for datei in ("cockpit.py", "konten.py", "protokoll.py", "steuern.py"):
+        for datei in ("cockpit.py", "konten.py", "protokoll.py", "steuern.py", "notizen.py"):
             baum = ast.parse(open(os.path.join(d, datei)).read())
             drin = set()
             for x in ast.walk(baum):

@@ -53,6 +53,16 @@ def main():
         ("makro", tr("Teil des Namens")), ("--tab", tr("Ziel (sonst neue Session)")))
     neu("neustart", tr("Cockpit beenden und nach einer Minute neu starten; warnt, wenn noch "
         "etwas läuft"), ("--trotzdem", tr("Warnung übergehen")))
+    p = neu("notiz", tr("Notiz, Zwischenstand oder Aufgabe in „Notizen & Kalender“ eintragen"),
+            ("--projekt", tr("Projektname; gibt es ihn noch nicht, wird er angelegt")),
+            ("--datum", tr("heute (Standard), morgen, +3, 24.12. oder 2026-12-24")),
+            ("--zeit", tr("Uhrzeit HH:MM; bei Aufgaben erinnert das Cockpit dann")))
+    p.add_argument("--aufgabe", action="store_true",
+                   help=tr("zum Abhaken (Aufgabe/Termin) statt einfacher Notiz"))
+    p.add_argument("text", help=tr("Text; '-' liest ihn von der Standardeingabe"))
+    neu("notizen", tr("offene Aufgaben und letzte Notizen zeigen, oder gefiltert"),
+        ("--projekt", tr("nur dieses Projekt")), ("--tag", tr("nur dieser Tag (heute, morgen, 24.12.)")),
+        ("--erledigt", tr("offene Aufgabe abhaken, die diesen Text enthält")))
     b = {k: v for k, v in vars(ap.parse_args()).items() if v not in (None, False)}
     for k in ("auftrag", "text"):
         if b.get(k) == "-":

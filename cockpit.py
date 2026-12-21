@@ -23,12 +23,13 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Notify, Pango, Vte  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import konten  # noqa: E402
+import notizen  # noqa: E402
 import protokoll  # noqa: E402
 import sitzungen  # noqa: E402
 import sprache  # noqa: E402
 from sprache import tr  # noqa: E402
 
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 HOME = os.path.expanduser("~")
 CLAUDE = os.environ.get("COCKPIT_CLAUDE") or os.path.join(HOME, ".local/bin/claude")
 if not os.path.exists(CLAUDE):
@@ -106,6 +107,7 @@ CSS = b"""
 .status { padding: 3px 10px; font-size: 90%; }
 .offen { color: #3fae5a; }
 .plus { padding: 0 6px; }
+.warnung { color: #e0605a; }
 """
 
 
@@ -220,6 +222,7 @@ class Tab(Gtk.Box):
             return True
         self.f.menue(ev, (
             (tr("Für später merken …"), lambda: self.f.merke_tab(self)),
+            (tr("Zwischenstand notieren …"), lambda: self.f.zeige_notizen(self)),
             (tr("Tab schließen"), lambda: self.f.tab_schliessen(self))))
         return True
 
@@ -488,7 +491,8 @@ class Fenster(Gtk.ApplicationWindow):
         self.spaeter = self.z.get("spaeter", [])   # gemerkte Sessions
         self.wache = {"fertig": True, "frage": True, "ton": True,
                       "ton_fertig": "complete.oga", "ton_frage": "window-question.oga",
-                      "laut_fertig": 100, "laut_frage": 100,
+                      "laut_fertig": 100, "laut_frage": 100, "termin": True,
+                      "ton_termin": "alarm-clock-elapsed.oga", "laut_termin": 100,
                       **self.z.get("wache", {})}
         Notify.init("Claude-Cockpit")
         self.zeitplan = self.z.get("zeitplan", [])
@@ -497,6 +501,9 @@ class Fenster(Gtk.ApplicationWindow):
         for l in self.laeufe:
             l["pause"] = l.get("pause") or "Cockpit war geschlossen"
         self.auto_weiter = self.z.get("auto_weiter", True)
+        self.notizen = notizen.Notizen()
+        self.notiz_fenster = None
+        self.notiz_tag = notizen.heute()
         self.konto = konten.aktiv()
         self.zoom = self.z.get("zoom", 1.0)
         self.schrift = Gio.Settings.new("org.gnome.desktop.interface").get_string(
@@ -549,6 +556,8 @@ class Fenster(Gtk.ApplicationWindow):
         GLib.timeout_add(1000, self.takt)
         GLib.timeout_add_seconds(20, self.takt_konto)
         GLib.timeout_add_seconds(15, self.lade_liste)
+        GLib.timeout_add_seconds(20, self.takt_notizen)
+        GLib.idle_add(self.notizen_start)
 
     # ---------- Aufbau ----------
     def knopf(self, icon, text, tip, klick=None, menue=False):
@@ -600,12 +609,16 @@ class Fenster(Gtk.ApplicationWindow):
                                   tr("Wächter: Bescheid sagen, wenn etwas fertig ist "
                                   "oder auf dich wartet"), menue=True)
         self.b_wache.set_popover(self.popover(self.fuelle_wache))
+        self.b_notiz = self.knopf("x-office-calendar-symbolic", tr("Notizen"),
+                                  tr("Notizen & Kalender: Zwischenstände festhalten, "
+                                     "Projekte und Termine planen (Strg+Umschalt+N)"),
+                                  lambda *_: self.zeige_notizen())
         self.b_sprache = self.knopf("preferences-desktop-locale-symbolic", "DE",
                                     tr("Switch to English"),
                                     lambda *_: self.wechsle_sprache())
         self.b_sprache.text.set_text(sprache.aktuell.upper())
         for b in (self.b_sprache, self.b_konto, self.b_modell, self.b_makro,
-                  self.b_wache, self.b_handy, foto, merk):
+                  self.b_wache, self.b_handy, foto, merk, self.b_notiz):
             hb.pack_end(b)
 
         self.info = Gtk.InfoBar(show_close_button=True, no_show_all=True)
@@ -703,6 +716,14 @@ class Fenster(Gtk.ApplicationWindow):
         self.zeige_spaeter()
         self.takt_konto()
         self.zeige_status()
+        if self.notiz_fenster:      # einfach neu bauen, Inhalt liegt in der Datei
+            offen = self.notiz_fenster.get_visible()
+            self.notiz_fenster.zu()
+            self.notiz_fenster.destroy()
+            self.notiz_fenster = None
+            if offen:
+                self.zeige_notizen()
+        self.notizen_geaendert()
         self.merke()
         self.fokus()
 
@@ -913,12 +934,123 @@ class Fenster(Gtk.ApplicationWindow):
         if self.beendet and not any(x.pid for x in self.tabs()):
             self.get_application().quit()
 
+    # ---------- Notizen & Kalender ----------
+    def zeige_notizen(self, tab=None):
+        if not self.notiz_fenster:
+            self.notiz_fenster = notizen.baue_fenster(self.notizen, self)
+        w = self.notiz_fenster
+        w.show_all()
+        if tab:     # Zwischenstand zu einem Tab: passendes Projekt vorwählen
+            w.leere_editor()
+            name = tab.titel.lower()
+            p = next((p for p in self.notizen.projekte if not p.get("archiv") and (
+                p["name"].lower() in name or name in p["name"].lower())), None)
+            if p:
+                w.ed_projekt.set_active_id(p["id"])
+            w.text.grab_focus()
+        w.present_with_time(Gdk.CURRENT_TIME)
+
+    def notizen_geaendert(self):
+        n = len(self.notizen.heute_offen())
+        self.b_notiz.text.set_text(tr("Notizen") + (f" ({n})" if n else ""))
+        self.b_notiz.set_tooltip_text(
+            (tr("{0} offene Aufgabe(n) für heute oder überfällig.", n) + "\n" if n else "")
+            + tr("Notizen & Kalender: Zwischenstände festhalten, Projekte und Termine "
+                 "planen (Strg+Umschalt+N)"))
+        if self.notiz_fenster:
+            self.notiz_fenster.neu_laden()
+
+    def notizen_start(self):
+        self.notizen_geaendert()
+        n = self.notizen.heute_offen()
+        if n and not self.info.get_visible():
+            self.melde(tr("Heute in den Notizen: {0} offene Aufgabe(n), z. B. „{1}“.",
+                          len(n), n[0]["text"].splitlines()[0][:60]),
+                       tr("Anzeigen"), lambda: (self.zeige_notizen(),
+                                                self.notiz_fenster.setze_ansicht("offen")))
+        self.takt_notizen()
+        return False
+
+    def takt_notizen(self):
+        if self.beendet:
+            return False
+        if notizen.heute() != self.notiz_tag:     # Mitternacht
+            self.notiz_tag = notizen.heute()
+            self.notizen_geaendert()
+        faellig = self.notizen.faellig()
+        if not faellig:
+            return True
+        for e in faellig:
+            e["gemeldet"] = True
+        try:
+            self.notizen.speichere()
+        except OSError as x:
+            print(tr("Notizen nicht gespeichert:"), x, file=sys.stderr)
+        self.notizen_geaendert()
+        if not self.wache["termin"]:
+            return True
+        titel = (tr("Termin: {0}", faellig[0]["text"].splitlines()[0][:80])
+                 if len(faellig) == 1 else tr("{0} Termine sind dran", len(faellig)))
+        text = "\n".join(self.notizen.zeile(e) for e in faellig[:5])
+        n = Notify.Notification.new(titel, text, os.path.join(
+            os.path.dirname(os.path.realpath(__file__)), "icon.svg"))
+        n.set_urgency(Notify.Urgency.CRITICAL)
+        n.add_action("default", tr("Anzeigen"), lambda *_: (
+            self.zeige_notizen(), self.notiz_fenster.springe(faellig[0]["datum"])))
+        self.termin_hinweis = n     # sonst räumt Python sie samt Knopf weg
+        try:
+            n.show()
+        except GLib.Error as x:
+            print(tr("Meldung nicht möglich:"), x.message, file=sys.stderr)
+        if self.wache["ton"]:
+            self.spiele_ton("termin")
+        return True
+
+    def befehl_notiz(self, b):
+        n = self.notizen
+        if b["befehl"] == "notiz":
+            p = n.finde_projekt(b["projekt"], neu=True) if b.get("projekt") else None
+            e = n.neu(b["text"], notizen.lies_datum(b.get("datum")),
+                      notizen.lies_zeit(b.get("zeit")), p and p["id"], bool(b.get("aufgabe")))
+            self.notizen_geaendert()
+            return tr("Notiert: ") + n.zeile(e)
+        if b.get("erledigt"):
+            treffer = [e for e in n.offen() if b["erledigt"].lower() in e["text"].lower()]
+            if len(treffer) != 1:
+                raise ValueError((tr("Mehrere Aufgaben passen:\n") if treffer
+                                  else tr("Keine offene Aufgabe passt: ") + b["erledigt"])
+                                 + "\n".join(n.zeile(e) for e in treffer))
+            n.aendere(treffer[0], erledigt=True)
+            self.notizen_geaendert()
+            return tr("Abgehakt: ") + n.zeile(treffer[0])
+        if b.get("projekt"):
+            p = n.finde_projekt(b["projekt"])
+            liste = n.von_projekt(p["id"])[:int(b.get("anzahl") or 15)]
+            return (f"{p['name']}:\n" + "\n".join(n.zeile(e) for e in liste)
+                    if liste else tr("Zu „{0}“ steht noch nichts drin.", p["name"]))
+        if b.get("tag"):
+            d = notizen.lies_datum(b["tag"])
+            liste = n.am_tag(d)
+            return (notizen.zeige_datum(d) + ":\n" + "\n".join(n.zeile(e) for e in liste)
+                    if liste else tr("Am {0} steht nichts drin.", notizen.zeige_datum(d)))
+        offen = n.offen()
+        neu = n.sortiert([e for e in n.eintraege if e["art"] == "notiz"], True)[:5]
+        teile = [tr("Offene Aufgaben und Termine:") + "\n"
+                 + ("\n".join(n.zeile(e) for e in offen[:20]) or tr("keine"))]
+        if neu:
+            teile.append(tr("Letzte Notizen:") + "\n" + "\n".join(n.zeile(e) for e in neu))
+        if n.projekte:
+            teile.append(tr("Projekte: ") + ", ".join(
+                p["name"] for p in n.projekte if not p.get("archiv")))
+        return "\n\n".join(teile)
+
     # ---------- Wächter ----------
     def fuelle_wache(self, box, _pop):
         box.pack_start(label(tr("Wächter: sag mir Bescheid, wenn …"), "titel"),
                        False, False, 2)
         for k, txt in (("fertig", tr("Claude fertig ist")),
                        ("frage", tr("Claude etwas von mir braucht")),
+                       ("termin", tr("ein Termin aus den Notizen dran ist")),
                        ("ton", tr("… und zwar mit Ton"))):
             c = Gtk.CheckButton(label=txt, active=self.wache[k])
             c.connect("toggled", lambda c, k=k: (
@@ -930,7 +1062,8 @@ class Fenster(Gtk.ApplicationWindow):
         box.pack_start(label(tr("Töne"), "titel"), False, False, 2)
         g = Gtk.Grid(column_spacing=6, row_spacing=2)
         for i, (art, txt) in enumerate((("fertig", tr("Fertig")),
-                                        ("frage", tr("Rückfrage")))):
+                                        ("frage", tr("Rückfrage")),
+                                        ("termin", tr("Termin")))):
             g.attach(label(txt), 0, 2 * i, 1, 1)
             wahl = Gtk.ComboBoxText(hexpand=True)
             jetzt = self.wache["ton_" + art]
@@ -987,7 +1120,8 @@ class Fenster(Gtk.ApplicationWindow):
         if not os.path.isabs(datei):
             datei = TON + datei
         if not os.path.isfile(datei):   # gelöscht/verschoben → Standard
-            datei = TON + ("window-question.oga" if art == "frage" else "complete.oga")
+            datei = TON + {"frage": "window-question.oga",
+                           "termin": "alarm-clock-elapsed.oga"}.get(art, "complete.oga")
         laut = max(0, min(150, int(self.wache.get("laut_" + art, 100))))
         try:
             Gio.Subprocess.new(["paplay", f"--volume={65536 * laut // 100}", datei],
@@ -1118,6 +1252,8 @@ class Fenster(Gtk.ApplicationWindow):
             self.tab_schliessen(t)
         elif strg and um and k == Gdk.KEY_s:
             self.screenshot()
+        elif strg and um and k == Gdk.KEY_n:
+            self.zeige_notizen()
         elif strg and um and k == Gdk.KEY_c and t:
             t.kopieren()
         elif strg and um and k == Gdk.KEY_v and t:
@@ -2421,6 +2557,8 @@ class Fenster(Gtk.ApplicationWindow):
                       m[0]['name'], t.titel if t else tr('neue Session'))
         if a == "neustart":
             return self.befehl_neustart(b.get("trotzdem"))
+        if a in ("notiz", "notizen"):
+            return self.befehl_notiz(b)
         t = self.finde_tab(b["tab"])
         if a == "sende":
             self.plane({"name": tr("Vom Handy"), "text": b["text"]}, time.time(), 0, t)

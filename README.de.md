@@ -51,6 +51,10 @@ Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code 
 - **Glocke (Wächter):** Meldung und Ton, wenn ein Tab fertig ist oder etwas von dir braucht. Klick auf die
   Meldung springt zum Tab; ungesehene Tabs sind fett. Der Tab, den du gerade ansiehst, wird nicht gemeldet. Ton und Lautstärke
   lassen sich für „fertig“ und „Rückfrage“ getrennt wählen (auch eigene Tondatei), mit Probehören.
+- **Notizen & Kalender** (Knopf oben, Strg+Umschalt+N): Zwischenstände, Notizen und Aufgaben/Termine nach
+  Tag und Projekt, mit Kalender, Suche und Projekt-Archiv. Aufgaben mit Uhrzeit meldet der Wächter (eigener Ton);
+  offene Aufgaben für heute stehen am Knopf. Rechtsklick auf einen Tab → „Zwischenstand notieren …“. Vom Handy
+  über die Zentrale: `notiz` und `notizen`. Gespeichert in `~/.config/claude-cockpit/notizen.json`.
 - **Sprache:** Knopf oben (DE/EN), wechselt sofort und lässt die Sessions in Ruhe. Beim ersten Start gilt die
   Systemsprache. Die Zentrale bekommt die neue Sprache beim nächsten Start.
 - **Kamera:** Bild der sichtbaren Session nach ~/Bilder/Claude-Screenshots und in die Zwischenablage.

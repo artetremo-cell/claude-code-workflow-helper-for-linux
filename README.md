@@ -26,6 +26,10 @@ and German.
 - **For later:** bookmark unfinished sessions with a name, note and date. The cockpit keeps its own copy and restores
   the session if Claude Code has cleaned it up (by default after 30 days). It stays until you tick it off.
 - **Watcher:** desktop notification and sound when a session finishes or needs your input. Sound and volume can be chosen separately for both (own sound file too).
+- **Notes & calendar** (top button, Ctrl+Shift+N): progress notes, notes and tasks/dates by day and project,
+  with calendar, search and project archive. Tasks with a time are reported by the watcher (own sound); open tasks
+  for today show on the button. Right-click a tab → “Note progress …”. From the phone via the hub: `notiz` and
+  `notizen`. Stored in `~/.config/claude-cockpit/notizen.json`.
 - **Macros:** saved requests to Claude, run now, at a time, every X minutes, or when another session finishes.
 - **Macro chains** for workflows: each step in the same or a new session, started when the previous step is done,
   X minutes later, or X minutes after it started. Chains stop on errors or Esc and wait during usage limits.
