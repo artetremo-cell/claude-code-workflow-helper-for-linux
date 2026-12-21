@@ -151,6 +151,14 @@ EN = {
     "Den Tab, den du gerade ansiehst, meldet er nicht.":
         "The tab you are looking at is never reported.",
     "Anzeigen": "Show",
+    "Töne": "Sounds", "Fertig": "Finished", "Rückfrage": "Question",
+    "Eigene Datei …": "Own file …", "Probehören": "Preview", "Lautstärke": "Volume",
+    "Eigenen Ton wählen": "Choose your own sound", "Tondateien": "Sound files",
+    "Fertig-Klang": "Done chime", "Frage-Klang": "Question chime", "Nachricht": "Message",
+    "Sofortnachricht": "Instant message", "Glocke": "Bell", "Hinweis": "Information",
+    "Warnung": "Warning", "Aufmerksamkeit": "Attention", "Wecker": "Alarm clock",
+    "Telefon": "Phone", "Anmelden": "Login", "Gerät verbunden": "Device added",
+    "Kamera": "Camera", "Papierkorb": "Trash",
     "Meldung nicht möglich:": "Could not show notification:",
     # Beenden
     "Zustand konnte nicht gespeichert werden: {0}": "Could not save the state: {0}",

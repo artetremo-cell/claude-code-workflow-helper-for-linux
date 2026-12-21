@@ -28,7 +28,7 @@ import sitzungen  # noqa: E402
 import sprache  # noqa: E402
 from sprache import tr  # noqa: E402
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 HOME = os.path.expanduser("~")
 CLAUDE = os.environ.get("COCKPIT_CLAUDE") or os.path.join(HOME, ".local/bin/claude")
 if not os.path.exists(CLAUDE):
@@ -88,6 +88,14 @@ MINUTE = 60      # Zeitversatz in Ketten (Tests drehen hier schneller)
 WEITER = ("Mach bitte da weiter, wo du unterbrochen wurdest. Wiederhole nichts, "
           "was schon fertig ist.")
 TON = "/usr/share/sounds/freedesktop/stereo/"
+# Auswahl für den Wächter-Ton: (Datei, Name); eigene Dateien kommen dazu
+TOENE = [("complete.oga", "Fertig-Klang"), ("window-question.oga", "Frage-Klang"),
+         ("message.oga", "Nachricht"), ("message-new-instant.oga", "Sofortnachricht"),
+         ("bell.oga", "Glocke"), ("dialog-information.oga", "Hinweis"),
+         ("dialog-warning.oga", "Warnung"), ("window-attention.oga", "Aufmerksamkeit"),
+         ("alarm-clock-elapsed.oga", "Wecker"), ("phone-incoming-call.oga", "Telefon"),
+         ("service-login.oga", "Anmelden"), ("device-added.oga", "Gerät verbunden"),
+         ("camera-shutter.oga", "Kamera"), ("trash-empty.oga", "Papierkorb")]
 URL = r"https?://[^\s\"'<>`│]+[^\s\"'<>`│.,;:!?)\]]"
 PALETTE = ["#1e1e1e", "#f2777a", "#8ac98a", "#e6c068", "#6ca9e8", "#c792ea",
            "#66c8c8", "#d8d8d8", "#777777", "#ff8f8f", "#a5e0a5", "#ffd98a",
@@ -479,6 +487,8 @@ class Fenster(Gtk.ApplicationWindow):
         self.makros = self.z.get("makros", [])
         self.spaeter = self.z.get("spaeter", [])   # gemerkte Sessions
         self.wache = {"fertig": True, "frage": True, "ton": True,
+                      "ton_fertig": "complete.oga", "ton_frage": "window-question.oga",
+                      "laut_fertig": 100, "laut_frage": 100,
                       **self.z.get("wache", {})}
         Notify.init("Claude-Cockpit")
         self.zeitplan = self.z.get("zeitplan", [])
@@ -916,6 +926,74 @@ class Fenster(Gtk.ApplicationWindow):
             box.pack_start(c, False, False, 0)
         box.pack_start(label(tr("Den Tab, den du gerade ansiehst, meldet er nicht."),
                              "klein"), False, False, 2)
+        box.pack_start(Gtk.Separator(), False, False, 4)
+        box.pack_start(label(tr("Töne"), "titel"), False, False, 2)
+        g = Gtk.Grid(column_spacing=6, row_spacing=2)
+        for i, (art, txt) in enumerate((("fertig", tr("Fertig")),
+                                        ("frage", tr("Rückfrage")))):
+            g.attach(label(txt), 0, 2 * i, 1, 1)
+            wahl = Gtk.ComboBoxText(hexpand=True)
+            jetzt = self.wache["ton_" + art]
+            for datei, name in TOENE:
+                wahl.append(datei, tr(name))
+            if jetzt not in dict(TOENE):
+                wahl.append(jetzt, os.path.basename(jetzt))
+            wahl.append("", tr("Eigene Datei …"))
+            wahl.set_active_id(jetzt)
+            wahl.connect("changed", self.ton_gewaehlt, art, _pop)
+            g.attach(wahl, 1, 2 * i, 1, 1)
+            hoer = Gtk.Button.new_from_icon_name("media-playback-start-symbolic",
+                                                 Gtk.IconSize.MENU)
+            hoer.set_tooltip_text(tr("Probehören"))
+            hoer.connect("clicked", lambda _b, art=art: self.spiele_ton(art))
+            g.attach(hoer, 2, 2 * i, 1, 1)
+            laut = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 150, 5)
+            laut.set_value(self.wache["laut_" + art])
+            laut.set_value_pos(Gtk.PositionType.RIGHT)
+            laut.connect("format-value", lambda _s, v: f"{int(v)} %")
+            laut.set_tooltip_text(tr("Lautstärke"))
+            laut.connect("value-changed", lambda s, art=art: (
+                self.wache.update({"laut_" + art: int(s.get_value())}), self.merke()))
+            # beim Loslassen zur Probe abspielen
+            laut.connect("button-release-event",
+                         lambda *_a, art=art: self.spiele_ton(art) and False)
+            g.attach(laut, 1, 2 * i + 1, 2, 1)
+        box.pack_start(g, False, False, 0)
+
+    def ton_gewaehlt(self, wahl, art, pop):
+        datei = wahl.get_active_id()
+        if datei is None:
+            return
+        if datei == "":
+            d = Gtk.FileChooserNative.new(tr("Eigenen Ton wählen"), self,
+                                          Gtk.FileChooserAction.OPEN, None, None)
+            f = Gtk.FileFilter()
+            f.set_name(tr("Tondateien"))
+            for m in ("*.oga", "*.ogg", "*.wav", "*.flac", "*.mp3", "*.opus"):
+                f.add_pattern(m)
+            d.add_filter(f)
+            if d.run() != Gtk.ResponseType.ACCEPT:
+                wahl.set_active_id(self.wache["ton_" + art])
+                return
+            datei = d.get_filename()
+        self.wache["ton_" + art] = datei
+        self.merke()
+        self.spiele_ton(art)
+        if wahl.get_active_id() != datei:
+            GLib.idle_add(pop.neu)
+
+    def spiele_ton(self, art):
+        datei = self.wache.get("ton_" + art) or ""
+        if not os.path.isabs(datei):
+            datei = TON + datei
+        if not os.path.isfile(datei):   # gelöscht/verschoben → Standard
+            datei = TON + ("window-question.oga" if art == "frage" else "complete.oga")
+        laut = max(0, min(150, int(self.wache.get("laut_" + art, 100))))
+        try:
+            Gio.Subprocess.new(["paplay", f"--volume={65536 * laut // 100}", datei],
+                               Gio.SubprocessFlags.STDERR_SILENCE)
+        except GLib.Error:
+            pass
 
     def waechter(self, t, art, text):
         """art: 'fertig' oder 'frage'."""
@@ -938,11 +1016,7 @@ class Fenster(Gtk.ApplicationWindow):
         except GLib.Error as e:
             print(tr("Meldung nicht möglich:"), e.message, file=sys.stderr)
         if self.wache["ton"]:
-            datei = TON + ("window-question.oga" if art == "frage" else "complete.oga")
-            try:
-                Gio.Subprocess.new(["paplay", datei], Gio.SubprocessFlags.STDERR_SILENCE)
-            except GLib.Error:
-                pass
+            self.spiele_ton(art)
 
     def zeige_tab(self, t):
         if t in self.tabs():

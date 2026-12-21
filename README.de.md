@@ -49,7 +49,8 @@ Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code 
 - **Limit:** Ist ein Limit erreicht, wartet das Cockpit bis zum Reset plus 3 Minuten. Macht Claude dann nicht von
   selbst weiter, schickt es „mach weiter“. Abschaltbar im Makro-Menü; gilt nur für das Konto, das im Limit war.
 - **Glocke (Wächter):** Meldung und Ton, wenn ein Tab fertig ist oder etwas von dir braucht. Klick auf die
-  Meldung springt zum Tab; ungesehene Tabs sind fett. Der Tab, den du gerade ansiehst, wird nicht gemeldet.
+  Meldung springt zum Tab; ungesehene Tabs sind fett. Der Tab, den du gerade ansiehst, wird nicht gemeldet. Ton und Lautstärke
+  lassen sich für „fertig“ und „Rückfrage“ getrennt wählen (auch eigene Tondatei), mit Probehören.
 - **Sprache:** Knopf oben (DE/EN), wechselt sofort und lässt die Sessions in Ruhe. Beim ersten Start gilt die
   Systemsprache. Die Zentrale bekommt die neue Sprache beim nächsten Start.
 - **Kamera:** Bild der sichtbaren Session nach ~/Bilder/Claude-Screenshots und in die Zwischenablage.

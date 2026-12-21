@@ -25,7 +25,7 @@ and German.
   their transcripts are then **deleted**. Other sessions are never touched.
 - **For later:** bookmark unfinished sessions with a name, note and date. The cockpit keeps its own copy and restores
   the session if Claude Code has cleaned it up (by default after 30 days). It stays until you tick it off.
-- **Watcher:** desktop notification and sound when a session finishes or needs your input.
+- **Watcher:** desktop notification and sound when a session finishes or needs your input. Sound and volume can be chosen separately for both (own sound file too).
 - **Macros:** saved requests to Claude, run now, at a time, every X minutes, or when another session finishes.
 - **Macro chains** for workflows: each step in the same or a new session, started when the previous step is done,
   X minutes later, or X minutes after it started. Chains stop on errors or Esc and wait during usage limits.
