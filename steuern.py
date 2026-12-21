@@ -59,7 +59,17 @@ def main():
             ("--zeit", tr("Uhrzeit HH:MM; bei Aufgaben erinnert das Cockpit dann")))
     p.add_argument("--aufgabe", action="store_true",
                    help=tr("zum Abhaken (Aufgabe/Termin) statt einfacher Notiz"))
-    p.add_argument("text", help=tr("Text; '-' liest ihn von der Standardeingabe"))
+    p.add_argument("--automatik", action="store_true",
+                   help=tr("zur Uhrzeit eine neue Session öffnen und ihr den Text als Bitte "
+                           "schicken (--zeit ist Pflicht)"))
+    for f, h in (("--ordner", tr("Automatik: Arbeitsordner (sonst der Standardordner)")),
+                 ("--modell", tr("Automatik: opus, sonnet, haiku oder fable")),
+                 ("--name", tr("Automatik: Name der Session")),
+                 ("--makro", tr("Automatik: statt Text dieses gespeicherte Makro starten")),
+                 ("--wiederholung", tr("Automatik: taeglich, werktags, woechentlich, monatlich"))):
+        p.add_argument(f, help=h)
+    p.add_argument("text", nargs="?", default="",
+                   help=tr("Text; '-' liest ihn von der Standardeingabe"))
     neu("notizen", tr("offene Aufgaben und letzte Notizen zeigen, oder gefiltert"),
         ("--projekt", tr("nur dieses Projekt")), ("--tag", tr("nur dieser Tag (heute, morgen, 24.12.)")),
         ("--erledigt", tr("offene Aufgabe abhaken, die diesen Text enthält")))

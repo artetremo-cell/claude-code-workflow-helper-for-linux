@@ -30,6 +30,10 @@ and German.
   with calendar, search and project archive. Tasks with a time are reported by the watcher (own sound); open tasks
   for today show on the button. Right-click a tab → “Note progress …”. From the phone via the hub: `notiz` and
   `notizen`. Stored in `~/.config/claude-cockpit/notizen.json`.
+  **Automations:** the entry type “Automatik” opens a new session at the given time (folder, model, name of your
+  choice) and sends it the request or starts a saved macro/chain, once or daily, on weekdays, weekly or monthly.
+  If the cockpit was closed it counts as missed and can be run later via right-click; pausing works there too.
+  From the phone: `notiz --automatik --zeit 9:00 …`.
 - **Macros:** saved requests to Claude, run now, at a time, every X minutes, or when another session finishes.
 - **Macro chains** for workflows: each step in the same or a new session, started when the previous step is done,
   X minutes later, or X minutes after it started. Chains stop on errors or Esc and wait during usage limits.

@@ -55,6 +55,10 @@ Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code 
   Tag und Projekt, mit Kalender, Suche und Projekt-Archiv. Aufgaben mit Uhrzeit meldet der Wächter (eigener Ton);
   offene Aufgaben für heute stehen am Knopf. Rechtsklick auf einen Tab → „Zwischenstand notieren …“. Vom Handy
   über die Zentrale: `notiz` und `notizen`. Gespeichert in `~/.config/claude-cockpit/notizen.json`.
+  **Automatiken:** Eintragsart „Automatik“ öffnet zur Uhrzeit eine neue Session (Ordner, Modell, Name wählbar)
+  und schickt ihr die Bitte oder startet ein gespeichertes Makro/eine Kette, einmalig oder täglich, werktags,
+  wöchentlich bzw. monatlich. War das Cockpit zu, gilt sie als verpasst und lässt sich per Rechtsklick
+  nachholen; Pausieren geht dort auch. Vom Handy: `notiz --automatik --zeit 9:00 …`.
 - **Sprache:** Knopf oben (DE/EN), wechselt sofort und lässt die Sessions in Ruhe. Beim ersten Start gilt die
   Systemsprache. Die Zentrale bekommt die neue Sprache beim nächsten Start.
 - **Kamera:** Bild der sichtbaren Session nach ~/Bilder/Claude-Screenshots und in die Zwischenablage.

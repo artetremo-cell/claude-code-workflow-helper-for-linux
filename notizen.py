@@ -2,6 +2,7 @@
 
 Daten liegen in ~/.config/claude-cockpit/notizen.json. Geschrieben wird nur vom Cockpit
 selbst (steuern.py geht auch über das Cockpit), deshalb braucht es keine Sperre."""
+import calendar
 import datetime as dt
 import os
 import re
@@ -15,6 +16,32 @@ DATEI = os.path.join(konten.BASIS, "notizen.json")
 FARBEN = ["#6ca9e8", "#8ac98a", "#e6c068", "#f2777a", "#c792ea", "#66c8c8", "#f0a030",
           "#d88ac0"]
 WOCHENTAG = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+# Automatiken: so lange nach der geplanten Zeit laufen sie noch an, sonst gelten sie als
+# verpasst (Cockpit war zu) und warten auf „Jetzt ausführen“
+NACHFRIST = 15 * 60
+WIEDERHOLUNG = [("", "einmalig"), ("taeglich", "täglich"), ("werktags", "werktags (Mo–Fr)"),
+                ("woechentlich", "wöchentlich"), ("monatlich", "monatlich")]
+
+
+def naechstes(datum, zeit, wdh, nach, monatstag=None):
+    """Nächster Termin der Wiederholung, der nach `nach` liegt (datetime)."""
+    d = dt.date.fromisoformat(datum)
+    while True:
+        if wdh == "taeglich":
+            d += dt.timedelta(1)
+        elif wdh == "werktags":
+            d += dt.timedelta(1)
+            while d.weekday() > 4:
+                d += dt.timedelta(1)
+        elif wdh == "woechentlich":
+            d += dt.timedelta(7)
+        elif wdh == "monatlich":
+            j, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+            d = dt.date(j, m, min(monatstag or d.day, calendar.monthrange(j, m)[1]))
+        else:
+            return None
+        if dt.datetime.fromisoformat(f"{d.isoformat()}T{zeit}") > nach:
+            return d.isoformat()
 
 
 def heute():
@@ -119,26 +146,76 @@ class Notizen:
         self.speichere()
 
     # --- Einträge ---
-    def neu(self, text, datum=None, zeit="", projekt=None, aufgabe=False):
+    def neu(self, text, datum=None, zeit="", projekt=None, aufgabe=False, auto=None):
+        """auto: dict mit ordner, modell, name, makro, wdh → Automatik statt Notiz."""
         text = text.strip()
-        if not text:
+        if not text and not (auto and auto.get("makro")):
             raise ValueError(tr("Die Notiz ist leer."))
         e = {"id": uuid.uuid4().hex[:12], "text": text, "datum": datum or heute(),
              "zeit": zeit or "", "projekt": projekt, "art": "plan" if aufgabe else "notiz",
              "erledigt": False, "gemeldet": False, "erstellt": int(time.time())}
+        if auto is not None:
+            e.update(self.pruefe_auto(e["datum"], e["zeit"], auto), art="auto")
         self.eintraege.append(e)
         self.speichere()
         return e
+
+    @staticmethod
+    def pruefe_auto(datum, zeit, auto):
+        if not zeit:
+            raise ValueError(tr("Eine Automatik braucht eine Uhrzeit."))
+        wdh = auto.get("wdh") or ""
+        if wdh not in dict(WIEDERHOLUNG):
+            raise ValueError(tr("Unbekannte Wiederholung: {0}", wdh))
+        return {"ordner": auto.get("ordner") or "", "modell": auto.get("modell") or "",
+                "name": " ".join((auto.get("name") or "").split())[:60],
+                "makro": auto.get("makro") or "", "wdh": wdh,
+                "monatstag": int(datum[-2:]), "verpasst": False, "pause": False}
+
+    def automatiken(self):
+        """Alle noch anstehenden Automatiken, nächste zuerst."""
+        return self.sortiert([e for e in self.eintraege if e["art"] == "auto"
+                              and not e["erledigt"]])
+
+    def auto_faellig(self, jetzt=None):
+        """(jetzt starten, verpasst) – Automatiken, deren Zeit da ist."""
+        jetzt = jetzt or dt.datetime.now()
+        los, weg = [], []
+        for e in self.automatiken():
+            if e.get("pause") or e.get("verpasst"):
+                continue
+            wann = dt.datetime.fromisoformat(f"{e['datum']}T{e['zeit']}")
+            if wann <= jetzt:
+                (los if (jetzt - wann).total_seconds() <= NACHFRIST else weg).append(e)
+        return los, weg
+
+    def auto_erledigt(self, e, jetzt=None, verpasst=False):
+        """Nach dem Start (oder wenn verpasst): Wiederholung weiterschieben, sonst abhaken
+        bzw. als verpasst stehen lassen."""
+        jetzt = jetzt or dt.datetime.now()
+        if not verpasst:
+            e["zuletzt"] = int(jetzt.timestamp())
+        if e.get("wdh"):
+            e["datum"] = naechstes(e["datum"], e["zeit"], e["wdh"], jetzt, e.get("monatstag"))
+            e["verpasst"] = False
+        elif verpasst:
+            e["verpasst"] = True
+        else:
+            e["erledigt"], e["verpasst"] = True, False
+        self.speichere()
 
     def eintrag(self, eid):
         return next((e for e in self.eintraege if e["id"] == eid), None)
 
     def aendere(self, e, **neu):
-        if "text" in neu and not neu["text"].strip():
+        if "text" in neu and not neu["text"].strip() and not (
+                neu.get("art", e["art"]) == "auto" and neu.get("makro", e.get("makro"))):
             raise ValueError(tr("Die Notiz ist leer."))
         if {"datum", "zeit"} & neu.keys() and (neu.get("datum", e["datum"]), neu.get(
                 "zeit", e["zeit"])) != (e["datum"], e["zeit"]):
             neu["gemeldet"] = False     # verschoben: wieder erinnern
+            if neu.get("art", e["art"]) == "auto":
+                neu.update(verpasst=False, monatstag=int(neu.get("datum", e["datum"])[-2:]))
         e.update(neu)
         self.speichere()
 
@@ -169,7 +246,7 @@ class Notizen:
         for e in self.eintraege:
             if e["datum"].startswith(vorne):
                 t = int(e["datum"][-2:])
-                if e["art"] == "plan" and not e["erledigt"]:
+                if e["art"] in ("plan", "auto") and not e["erledigt"]:
                     tage[t] = "plan"
                 else:
                     tage.setdefault(t, "notiz")
@@ -194,10 +271,28 @@ class Notizen:
     def zeile(self, e):
         """Eine Zeile Text, fürs Handy und für Meldungen."""
         p = self.projekt(e.get("projekt"))
-        vorne = ("☑ " if e["erledigt"] else "☐ ") if e["art"] == "plan" else "• "
+        vorne = (("☑ " if e["erledigt"] else "☐ ") if e["art"] == "plan" else
+                 "⚙ " if e["art"] == "auto" else "• ")
         zeit = f" {e['zeit']}" if e["zeit"] else ""
+        text = e["text"]
+        if e["art"] == "auto":
+            text = auto_beschreibung(e) + (": " + text if text else "")
         return (f"{vorne}{zeige_datum(e['datum'])}{zeit}"
-                + (f" [{p['name']}]" if p else "") + f": {e['text']}")
+                + (f" [{p['name']}]" if p else "") + f": {text}")
+
+
+def auto_beschreibung(e):
+    """Kurz: was die Automatik tut, wie oft, Zustand."""
+    teile = [tr("Makro „{0}“", e["makro"]) if e.get("makro") else tr("neue Session")]
+    if e.get("name"):
+        teile.append(f"„{e['name']}“")
+    if e.get("wdh"):
+        teile.append(tr(dict(WIEDERHOLUNG)[e["wdh"]]))
+    if e.get("pause"):
+        teile.append(tr("pausiert"))
+    if e.get("verpasst"):
+        teile.append(tr("verpasst"))
+    return ", ".join(teile)
 
 
 # ---------------------------------------------------------------- Oberfläche
@@ -301,8 +396,13 @@ def baue_fenster(notizen, haupt):
             self.r_plan = Gtk.RadioButton(label=tr("Aufgabe/Termin"), group=self.r_notiz)
             self.r_notiz.set_tooltip_text(tr("Zwischenstand, Gedanke, Ergebnis"))
             self.r_plan.set_tooltip_text(tr("Zum Abhaken; mit Uhrzeit erinnert der Wächter dich"))
+            self.r_auto = Gtk.RadioButton(label=tr("Automatik"), group=self.r_notiz)
+            self.r_auto.set_tooltip_text(tr("Zur Uhrzeit eine neue Session öffnen und ihr den Text "
+                                             "unten als Bitte schicken (oder ein Makro starten)"))
+            self.r_auto.connect("toggled", lambda *_: self.auto_umschalten())
             z.pack_start(self.r_notiz, False, False, 0)
             z.pack_start(self.r_plan, False, False, 0)
+            z.pack_start(self.r_auto, False, False, 0)
             self.b_datum = Gtk.MenuButton()
             self.b_datum.set_tooltip_text(tr("Datum"))
             pop = Gtk.Popover()
@@ -331,7 +431,35 @@ def baue_fenster(notizen, haupt):
             self.abbruch.connect("clicked", lambda *_: self.leere_editor())
             z.pack_end(self.abbruch, False, False, 0)
             ed.pack_start(z, False, False, 0)
+            # Zusatz für Automatiken
+            self.auto_zeile = a = Gtk.Box(spacing=6, no_show_all=True)
+            ordner, modelle, _ = haupt.auto_vorgaben()
+            self.a_ordner = Gtk.FileChooserButton(title=tr("Ordner für die neue Session"),
+                                                  action=Gtk.FileChooserAction.SELECT_FOLDER)
+            self.a_ordner.set_tooltip_text(tr("Arbeitsordner der neuen Session"))
+            self.a_ordner.set_width_chars(14)
+            self.a_ordner_std = ordner
+            self.a_modell = Gtk.ComboBoxText()
+            self.a_modell.set_tooltip_text(tr("Modell"))
+            self.a_modell.append("", tr("Standardmodell"))
+            for mid, name in modelle:
+                self.a_modell.append(mid, name)
+            self.a_name = Gtk.Entry(placeholder_text=tr("Name der Session"), width_chars=16)
+            self.a_makro = Gtk.ComboBoxText()
+            self.a_makro.set_tooltip_text(tr("Statt des Textes ein gespeichertes Makro oder eine "
+                                             "Kette starten"))
+            self.a_makro.connect("changed", lambda *_: self.auto_umschalten())
+            self.a_wdh = Gtk.ComboBoxText()
+            self.a_wdh.set_tooltip_text(tr("Wiederholung"))
+            for wid, name in WIEDERHOLUNG:
+                self.a_wdh.append(wid, tr(name))
+            for w in (self.a_ordner, self.a_modell, self.a_name, self.a_makro, self.a_wdh):
+                a.pack_start(w, w is self.a_name, True, 0)
+                w.show()
+            ed.pack_start(a, False, False, 0)
             self.fehler = label("", "warnung", no_show_all=True)
+            self.text.get_buffer().connect("changed", lambda *_: self.fehler.hide())
+            self.zeit.connect("changed", lambda *_: self.fehler.hide())
             ed.pack_start(self.fehler, False, False, 0)
             rechts.pack_start(ed, False, False, 0)
 
@@ -342,6 +470,45 @@ def baue_fenster(notizen, haupt):
             self.leere_editor()
 
         # --- Hilfen ---
+        def auto_umschalten(self):
+            an = self.r_auto.get_active()
+            self.auto_zeile.set_visible(an)
+            makro = an and bool(self.a_makro.get_active_id())
+            self.text.set_sensitive(not makro)
+            if not self.bearbeite:
+                self.ed_titel.set_text(
+                    tr("Neue Automatik: unten die Bitte an Claude") if an and not makro else
+                    tr("Neue Automatik: startet das gewählte Makro") if makro else
+                    tr("Neuer Eintrag"))
+            self.zeit.set_tooltip_text(tr("Pflicht bei Automatiken, z. B. 09:00") if an
+                                       else tr("Optional, z. B. 14:30"))
+
+        def fuelle_makros(self, jetzt=""):
+            self.a_makro.remove_all()
+            self.a_makro.append("", tr("(eigene Bitte unten)"))
+            namen = [m["name"] for m in haupt.auto_vorgaben()[2]]
+            for n in namen:
+                self.a_makro.append(n, tr("Makro: {0}", n))
+            if jetzt and jetzt not in namen:
+                self.a_makro.append(jetzt, tr("Makro: {0} (fehlt!)", jetzt))
+            self.a_makro.set_active_id(jetzt or "")
+
+        def setze_auto(self, e=None):
+            e = e or {}
+            ordner = e.get("ordner") or self.a_ordner_std
+            if os.path.isdir(ordner):
+                self.a_ordner.set_filename(ordner)
+            self.a_modell.set_active_id(e.get("modell") or "")
+            self.a_name.set_text(e.get("name") or "")
+            self.fuelle_makros(e.get("makro") or "")
+            self.a_wdh.set_active_id(e.get("wdh") or "")
+
+        def lies_auto(self):
+            return {"ordner": self.a_ordner.get_filename() or self.a_ordner_std,
+                    "modell": self.a_modell.get_active_id() or "",
+                    "name": self.a_name.get_text(), "makro": self.a_makro.get_active_id() or "",
+                    "wdh": self.a_wdh.get_active_id() or ""}
+
         def ed_datum(self):
             j, m, t = self.ed_kal.get_date()
             return dt.date(j, m + 1, t).isoformat()
@@ -515,8 +682,8 @@ def baue_fenster(notizen, haupt):
                 self.leer.set_text(tr("Noch nichts zu diesem Projekt.\n\nSchreib unten "
                                       "einen Zwischenstand und wähle das Projekt."))
             elif self.ansicht == "offen":
-                liste = self.n.offen()
-                self.titel.set_text(tr("Offene Aufgaben und Termine"))
+                liste = self.n.sortiert(self.n.offen() + self.n.automatiken())
+                self.titel.set_text(tr("Offene Aufgaben, Termine und Automatiken"))
                 self.leer.set_text(tr("Alles erledigt. 🎉"))
             else:
                 liste = self.n.am_tag(self.tag)
@@ -532,7 +699,8 @@ def baue_fenster(notizen, haupt):
                     letzter = e["datum"]
                     k = Gtk.ListBoxRow(activatable=False, selectable=False)
                     k.e = None
-                    rot = self.ansicht == "offen" and e["datum"] < heute()
+                    rot = self.ansicht == "offen" and e["datum"] < heute() and any(
+                        x["datum"] == e["datum"] and x["art"] == "plan" for x in liste)
                     k.add(label(zeige_datum(e["datum"]) + (tr(" – überfällig") if rot else ""),
                                 "warnung" if rot else "klein", margin_top=8, margin_start=4))
                     self.lb.add(k)
@@ -549,11 +717,14 @@ def baue_fenster(notizen, haupt):
                 c.connect("toggled", lambda c: self.abhaken(e, c.get_active()))
                 b.pack_start(c, False, False, 0)
             else:
-                b.pack_start(label("•", valign=Gtk.Align.START, margin_start=4, margin_end=4),
-                             False, False, 0)
+                b.pack_start(label("⚙" if e["art"] == "auto" else "•", valign=Gtk.Align.START,
+                                   margin_start=4, margin_end=4), False, False, 0)
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             t = label("", wrap=True, selectable=False)
             text = GLib.markup_escape_text(e["text"])
+            if e["art"] == "auto":
+                was = GLib.markup_escape_text(auto_beschreibung(e))
+                text = f"<b>{was}</b>" + (": " + text if text else "")
             t.set_markup(f"<s>{text}</s>" if e["erledigt"] else text)
             t.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
             v.pack_start(t, False, False, 0)
@@ -561,6 +732,16 @@ def baue_fenster(notizen, haupt):
             info = []
             if e["zeit"]:
                 info.append("🕑 " + e["zeit"])
+            if e["art"] == "auto":
+                info.append("📁 " + GLib.markup_escape_text(
+                    os.path.basename(e.get("ordner") or self.a_ordner_std.rstrip("/")) or "/"))
+                if e.get("zuletzt"):
+                    z = dt.datetime.fromtimestamp(e["zuletzt"])
+                    info.append(GLib.markup_escape_text(tr("zuletzt {0}", z.strftime(
+                        "%d.%m. %H:%M"))))
+                if e.get("verpasst"):
+                    info.append('<span foreground="#e0605a">' + GLib.markup_escape_text(
+                        tr("verpasst – Rechtsklick → Jetzt ausführen")) + "</span>")
             if p and not (self.ansicht == "projekt" and p["id"] == self.pid):
                 info.append(f'<span foreground="{p["farbe"]}">●</span> '
                             + GLib.markup_escape_text(p["name"]))
@@ -589,10 +770,17 @@ def baue_fenster(notizen, haupt):
                       (tr("Zum Tag springen"), lambda: self.springe(e["datum"]))]
             if e["art"] == "plan" and not e["erledigt"]:
                 punkte.append((tr("Auf morgen verschieben"), lambda: self.aendere(e, datum=morgen)))
-            punkte += [(tr("In Aufgabe umwandeln") if e["art"] == "notiz"
-                        else tr("In Notiz umwandeln"),
-                        lambda: self.aendere(e, art="plan" if e["art"] == "notiz" else "notiz")),
-                       (tr("Text kopieren"), lambda: Gtk.Clipboard.get(
+            if e["art"] == "auto":
+                punkte += [(tr("Jetzt ausführen"), lambda: (
+                    haupt.starte_automatik(e, sofort=True), self.zeige_alles())),
+                           (tr("Fortsetzen") if e.get("pause") else tr("Pausieren"),
+                            lambda: self.aendere(e, pause=not e.get("pause")))]
+            else:
+                punkte.append((tr("In Aufgabe umwandeln") if e["art"] == "notiz"
+                               else tr("In Notiz umwandeln"),
+                               lambda: self.aendere(e, art="plan" if e["art"] == "notiz"
+                                                    else "notiz")))
+            punkte += [(tr("Text kopieren"), lambda: Gtk.Clipboard.get(
                            Gdk.SELECTION_CLIPBOARD).set_text(e["text"], -1)),
                        (tr("Löschen"), lambda: self.loeschen(e))]
             self.haupt.menue(ev, punkte)
@@ -631,17 +819,21 @@ def baue_fenster(notizen, haupt):
             self.speichern.set_label(tr("Speichern"))
             self.abbruch.hide()
             self.fehler.hide()
+            self.setze_auto()
+            self.auto_umschalten()
 
         def bearbeiten(self, e):
             if not e:
                 return
             self.bearbeite = e
             self.text.get_buffer().set_text(e["text"])
-            (self.r_plan if e["art"] == "plan" else self.r_notiz).set_active(True)
+            {"plan": self.r_plan, "auto": self.r_auto}.get(e["art"], self.r_notiz).set_active(True)
+            self.setze_auto(e if e["art"] == "auto" else None)
             self.setze_ed_datum(e["datum"])
             self.zeit.set_text(e["zeit"])
             self.fuelle_ed_projekte()
             self.ed_projekt.set_active_id(e.get("projekt") or "")
+            self.auto_umschalten()
             self.ed_titel.set_text(tr("Eintrag bearbeiten"))
             self.speichern.set_label(tr("Übernehmen"))
             self.abbruch.show()
@@ -656,10 +848,23 @@ def baue_fenster(notizen, haupt):
                               zeit=lies_zeit(self.zeit.get_text()),
                               projekt=self.ed_projekt.get_active_id() or None)
                 plan = self.r_plan.get_active()
+                auto = self.lies_auto() if self.r_auto.get_active() else None
+                if auto and not os.path.isdir(auto["ordner"]):
+                    raise ValueError(tr("Ordner gibt es nicht: {0}", auto["ordner"]))
+                if auto and auto["makro"]:
+                    felder["text"] = ""     # das Makro bringt seinen Text selbst mit
                 if self.bearbeite:
-                    self.n.aendere(self.bearbeite, art="plan" if plan else "notiz", **felder)
+                    e = self.bearbeite
+                    if auto is not None:
+                        if not felder["text"] and not auto["makro"]:
+                            raise ValueError(tr("Die Notiz ist leer."))
+                        extra = self.n.pruefe_auto(felder["datum"], felder["zeit"], auto)
+                        extra["pause"] = e.get("pause", False)
+                        self.n.aendere(e, art="auto", erledigt=False, **extra, **felder)
+                    else:
+                        self.n.aendere(e, art="plan" if plan else "notiz", **felder)
                 else:
-                    self.n.neu(aufgabe=plan, **felder)
+                    self.n.neu(aufgabe=plan, auto=auto, **felder)
             except ValueError as x:
                 self.fehler.set_text(str(x))
                 self.fehler.show()

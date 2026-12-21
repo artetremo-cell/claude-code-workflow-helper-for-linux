@@ -29,7 +29,7 @@ import sitzungen  # noqa: E402
 import sprache  # noqa: E402
 from sprache import tr  # noqa: E402
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 HOME = os.path.expanduser("~")
 CLAUDE = os.environ.get("COCKPIT_CLAUDE") or os.path.join(HOME, ".local/bin/claude")
 if not os.path.exists(CLAUDE):
@@ -145,10 +145,11 @@ class Tab(Gtk.Box):
     """Ein Terminal mit einem Claude-Prozess."""
 
     def __init__(self, fenster, cwd, sid=None, titel=None, modell=None,
-                 zentrale=False, fern=None):
+                 zentrale=False, fern=None, fest=None):
         super().__init__()
         self.zentrale = zentrale
         self.fern = fern          # Name fürs Handy: Remote Control sicher einschalten
+        self.fest = fest          # Name, den Claude nicht selbst ändern soll
         self.ohne_rc_seit = None
         self.neustarts = 0
         self.f, self.cwd, self.sid, self.modell = fenster, cwd, sid, modell
@@ -244,6 +245,8 @@ class Tab(Gtk.Box):
         elif self.fern:
             # --name: sonst benennt Claude die Session nach kurzer Zeit selbst um
             argv += ["--remote-control", self.fern, "--name", self.fern]
+        elif self.fest and not self.sid:
+            argv += ["--name", self.fest]
         if self.sid and sitzungen.transkript(self.sid):
             argv += ["--resume", self.sid]
         if self.modell:
@@ -856,11 +859,11 @@ class Fenster(Gtk.ApplicationWindow):
         self.merke()
 
     def neuer_tab(self, cwd=None, sid=None, titel=None, modell=None, merken=True,
-                  fern=None, vorn=True):
+                  fern=None, vorn=True, fest=None):
         if self.wechsel:
             self.melde(tr("Kontowechsel läuft gerade – gleich nochmal."))
             return None
-        t = Tab(self, cwd or STANDARD_ORDNER, sid, titel, modell, fern=fern)
+        t = Tab(self, cwd or STANDARD_ORDNER, sid, titel, modell, fern=fern, fest=fest)
         i = self.nb.insert_page(t, t.kopf, self.nb.page_num(self.plus))
         self.nb.set_tab_reorderable(t, True)
         if vorn:
@@ -960,6 +963,74 @@ class Fenster(Gtk.ApplicationWindow):
         if self.notiz_fenster:
             self.notiz_fenster.neu_laden()
 
+    def auto_vorgaben(self):
+        """Für den Automatik-Editor: Standardordner, Modelle, gespeicherte Makros."""
+        return STANDARD_ORDNER, [(m, n) for m, n, _ in MODELLE], self.makros
+
+    def starte_automatik(self, e, sofort=False):
+        """Neue Session öffnen und Bitte/Makro einplanen. False = später nochmal versuchen."""
+        if self.beendet or self.wechsel:
+            return False
+        name = e.get("name") or (e["makro"] if e.get("makro") else tr("Automatik"))
+        if e.get("makro"):
+            m = next((m for m in self.makros if m["name"] == e["makro"]), None)
+            if not m:
+                self.notizen.auto_erledigt(e, verpasst=True)
+                self.melde(tr("Automatik „{0}“: das Makro „{1}“ gibt es nicht mehr.",
+                              name, e["makro"]), warnung=True)
+                self.notizen_geaendert()
+                return True
+        else:
+            m = {"name": name, "text": e["text"]}
+        ordner = e.get("ordner") or STANDARD_ORDNER
+        if not os.path.isdir(ordner):
+            self.notizen.auto_erledigt(e, verpasst=True)
+            self.melde(tr("Automatik „{0}“: Ordner gibt es nicht: {1}", name, ordner),
+                       warnung=True)
+            self.notizen_geaendert()
+            return True
+        t = self.neuer_tab(ordner, None, name[:60], e.get("modell") or None,
+                           fern=name[:60] if self.zentrale_an() else None, vorn=False,
+                           fest=name[:60])
+        if not t:
+            return False
+        self.plane(m, time.time(), 0, t)
+        if sofort and e.get("wdh"):
+            e["zuletzt"] = int(time.time())     # Plan bleibt, wie er ist
+            self.notizen.speichere()
+        else:
+            self.notizen.auto_erledigt(e)
+        self.notizen_geaendert()
+        if self.wache["termin"] and not sofort:
+            n = Notify.Notification.new(tr("Automatik gestartet: {0}", name),
+                                        self.notizen.zeile(e), os.path.join(
+                os.path.dirname(os.path.realpath(__file__)), "icon.svg"))
+            n.add_action("default", tr("Anzeigen"), lambda *_: self.zeige_tab(t))
+            self.auto_hinweis = n
+            try:
+                n.show()
+            except GLib.Error:
+                pass
+        return True
+
+    def takt_automatik(self):
+        los, weg = self.notizen.auto_faellig()
+        for e in los:
+            self.starte_automatik(e)
+        for e in weg:
+            self.notizen.auto_erledigt(e, verpasst=True)
+        if weg:
+            self.notizen_geaendert()
+            e = weg[-1]
+            self.melde(tr("{0} Automatik(en) verpasst, weil das Cockpit zu war, z. B. „{1}“ "
+                          "({2} {3}).", len(weg), e.get("name") or e.get("makro")
+                          or e["text"].splitlines()[0][:40], notizen.zeige_datum(
+                              e["datum"]) if not e.get("wdh") else tr("geplant war"),
+                          e["zeit"]),
+                       tr("Notizen öffnen"), lambda: (self.zeige_notizen(),
+                                                      self.notiz_fenster.setze_ansicht("offen")),
+                       warnung=True)
+
     def notizen_start(self):
         self.notizen_geaendert()
         n = self.notizen.heute_offen()
@@ -977,6 +1048,7 @@ class Fenster(Gtk.ApplicationWindow):
         if notizen.heute() != self.notiz_tag:     # Mitternacht
             self.notiz_tag = notizen.heute()
             self.notizen_geaendert()
+        self.takt_automatik()
         faellig = self.notizen.faellig()
         if not faellig:
             return True
@@ -1010,8 +1082,26 @@ class Fenster(Gtk.ApplicationWindow):
         n = self.notizen
         if b["befehl"] == "notiz":
             p = n.finde_projekt(b["projekt"], neu=True) if b.get("projekt") else None
-            e = n.neu(b["text"], notizen.lies_datum(b.get("datum")),
-                      notizen.lies_zeit(b.get("zeit")), p and p["id"], bool(b.get("aufgabe")))
+            auto = None
+            if b.get("automatik"):
+                auto = {"ordner": os.path.realpath(os.path.expanduser(
+                            b.get("ordner") or STANDARD_ORDNER)),
+                        "modell": b.get("modell") or "", "name": b.get("name") or "",
+                        "makro": b.get("makro") or "", "wdh": b.get("wiederholung") or ""}
+                if not os.path.isdir(auto["ordner"]):
+                    raise ValueError(tr("Ordner gibt es nicht: {0}", auto["ordner"]))
+                if auto["makro"]:
+                    m = [m["name"] for m in self.makros
+                         if auto["makro"].lower() in m["name"].lower()]
+                    if len(m) != 1:
+                        raise ValueError(tr("Makros: ") + (", ".join(m or [
+                            x["name"] for x in self.makros]) or tr("keine gespeichert")))
+                    auto["makro"] = m[0]
+                if auto["modell"] and auto["modell"] not in [x[0] for x in MODELLE]:
+                    raise ValueError(tr("Unbekanntes Modell: {0}", auto["modell"]))
+            e = n.neu(b.get("text") or "", notizen.lies_datum(b.get("datum")),
+                      notizen.lies_zeit(b.get("zeit")), p and p["id"], bool(b.get("aufgabe")),
+                      auto)
             self.notizen_geaendert()
             return tr("Notiert: ") + n.zeile(e)
         if b.get("erledigt"):
@@ -1033,7 +1123,7 @@ class Fenster(Gtk.ApplicationWindow):
             liste = n.am_tag(d)
             return (notizen.zeige_datum(d) + ":\n" + "\n".join(n.zeile(e) for e in liste)
                     if liste else tr("Am {0} steht nichts drin.", notizen.zeige_datum(d)))
-        offen = n.offen()
+        offen = n.sortiert(n.offen() + n.automatiken())
         neu = n.sortiert([e for e in n.eintraege if e["art"] == "notiz"], True)[:5]
         teile = [tr("Offene Aufgaben und Termine:") + "\n"
                  + ("\n".join(n.zeile(e) for e in offen[:20]) or tr("keine"))]

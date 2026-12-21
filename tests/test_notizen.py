@@ -43,6 +43,28 @@ def logik():
     assert [e["text"] for e in m.eintraege] == ["Kabel löten", "Zwischenstand: Sensor misst", "später"]
     n.loesche_projekt(p["id"]); assert a["projekt"] is None and len(n.eintraege) == 3
     assert "☐" in n.zeile(c_) and "[Cockpit]" in n.zeile(c_)
+    # Automatiken: Wiederholung, fällig, verpasst
+    assert nz.naechstes("2027-01-29", "09:00", "werktags", dt.datetime(2027, 1, 29, 10)) == "2027-02-01"
+    assert nz.naechstes("2027-01-31", "09:00", "monatlich", dt.datetime(2027, 1, 31, 10), 31) == "2027-02-28"
+    assert nz.naechstes("2027-02-28", "09:00", "monatlich", dt.datetime(2027, 2, 28, 10), 31) == "2027-03-31"
+    assert nz.naechstes("2027-01-01", "09:00", "taeglich", dt.datetime(2027, 1, 5, 8)) == "2027-01-05"
+    assert nz.naechstes("2027-01-01", "09:00", "", dt.datetime(2027, 1, 5)) is None
+    try:
+        n.neu("x", auto={}); raise AssertionError("ohne Uhrzeit")
+    except ValueError:
+        pass
+    jetzt = dt.datetime.now().replace(second=0, microsecond=0)
+    a1 = n.neu("Mach den Check", jetzt.date().isoformat(), jetzt.strftime("%H:%M"),
+               auto={"wdh": "taeglich", "name": "Check"})
+    a2 = n.neu("alt", (h - dt.timedelta(2)).isoformat(), "08:00", auto={})
+    los, weg = n.auto_faellig(jetzt + dt.timedelta(seconds=30))
+    assert los == [a1] and weg == [a2], (los, weg)
+    n.auto_erledigt(a1, jetzt + dt.timedelta(seconds=30))
+    assert a1["datum"] == (jetzt.date() + dt.timedelta(1)).isoformat() and not a1["erledigt"]
+    n.auto_erledigt(a2, verpasst=True); assert a2["verpasst"] and n.auto_faellig() == ([], [])
+    n.aendere(a2, datum=h.isoformat()); assert not a2["verpasst"]
+    assert "⚙" in n.zeile(a1) and "täglich" in n.zeile(a1) and "„Check“" in n.zeile(a1)
+    assert a1 in n.automatiken() and a1 not in n.offen()
     print("ok  logik", flush=True)
 
 
@@ -96,6 +118,54 @@ def ablauf(f):
         f.befehl({"befehl": "notiz", "text": "x", "datum": "irgendwann"}); raise AssertionError
     except ValueError:
         pass
+    # Automatik über den Editor: Zeit gerade eben → neue Session mit der Bitte
+    jetzt = dt.datetime.now()
+    w.r_auto.set_active(True); assert w.auto_zeile.get_visible()
+    w.text.get_buffer().set_text("Sag kurz hallo"); w.zeit.set_text("")
+    w.sichere(); assert w.fehler.get_visible()                  # Uhrzeit fehlt
+    w.zeit.set_text(jetzt.strftime("%H:%M")); w.a_name.set_text("Morgencheck")
+    w.a_wdh.set_active_id("taeglich"); w.a_modell.set_active_id("haiku")
+    w.setze_ed_datum(jetzt.date().isoformat()); e5 = time.time() + .4
+    yield "auto editor", lambda: time.time() > e5
+    bild(f, "auto-editor"); w.sichere()
+    a = f.notizen.eintraege[-1]
+    assert a["art"] == "auto" and a["name"] == "Morgencheck" and a["modell"] == "haiku", a
+    assert w.a_name.get_text() == "" and w.a_wdh.get_active_id() == ""   # Felder wieder leer
+    w.r_notiz.set_active(True); assert not w.auto_zeile.get_visible()
+    w.springe(a["datum"]); e4 = time.time() + .4
+    yield "auto zeile", lambda: time.time() > e4
+    bild(f, "automatik")
+    vorher = len(f.tabs()); f.takt_notizen()
+    yield "auto tab", lambda: len(f.tabs()) == vorher + 1
+    t = [x for x in f.tabs() if x.titel == "Morgencheck"][0]
+    assert t.modell == "haiku" and t.cwd == c.STANDARD_ORDNER
+    yield "auto gesendet", lambda: any("Sag kurz hallo" in x for x in ein())
+    assert a["datum"] == (jetzt.date() + dt.timedelta(1)).isoformat() and a.get("zuletzt")
+    f.takt_notizen(); assert len(f.tabs()) == vorher + 1           # nicht doppelt
+    # Makro als Automatik vom Handy, einmalig, Ordner H
+    f.makros.append({"name": "Aufräumen", "text": "Räum bitte auf"})
+    r = f.befehl({"befehl": "notiz", "automatik": True, "makro": "aufr", "ordner": H,
+                  "zeit": jetzt.strftime("%H:%M"), "datum": "heute"})
+    assert "Makro „Aufräumen“" in r, r
+    b2 = f.notizen.eintraege[-1]; f.takt_notizen()
+    yield "makro gesendet", lambda: any("Räum bitte auf" in x for x in ein())
+    assert b2["erledigt"] and any(x.titel == "Aufräumen" and x.cwd == H for x in f.tabs()), [(x.titel, x.cwd) for x in f.tabs()]
+    # Verpasst (Cockpit war zu): nicht starten, Hinweis, „Jetzt ausführen“ holt nach
+    f.notizen.neu("Verpasst", "2026-01-01", "08:00", auto={"name": "Alt"})
+    v = f.notizen.eintraege[-1]; vorher = len(f.tabs()); f.takt_notizen()
+    assert v["verpasst"] and len(f.tabs()) == vorher and "verpasst" in f.info_text.get_text()
+    f.starte_automatik(v, sofort=True)
+    yield "nachgeholt", lambda: any("Verpasst" in x for x in ein())
+    assert v["erledigt"] and not v["verpasst"]
+    try:
+        f.befehl({"befehl": "notiz", "automatik": True, "text": "x", "datum": "heute"})
+        raise AssertionError("ohne Zeit")
+    except ValueError:
+        pass
+    f.notizen.loesche(a["id"])          # nicht morgen im Sprachtest auslösen
+    for x in [x for x in f.tabs() if x.titel in ("Morgencheck", "Aufräumen", "Alt")]:
+        yield "bereit " + x.titel, lambda x=x: x.kann_empfangen()
+        f.tab_schliessen(x)
     # Sprache wechseln baut das Fenster neu
     f.wechsle_sprache(); yield "englisch", lambda: f.notiz_fenster and f.notiz_fenster.get_mapped()
     assert f.notiz_fenster.get_title() == "Notes & calendar" and f.b_notiz.text.get_text() == "Notes"
@@ -103,7 +173,7 @@ def ablauf(f):
     bild(f, "notizen-en")
     f.wechsle_sprache()
     f.notiz_fenster.zu(); assert not f.notiz_fenster.get_visible()
-    assert c.konten.lies(nz.DATEI)["eintraege"][-1]["text"] == "Akku laden"
+    assert any(e["text"] == "Akku laden" for e in c.konten.lies(nz.DATEI)["eintraege"])
     f.beenden(); yield "ENDE", lambda: False
 
 

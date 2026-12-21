@@ -15,7 +15,7 @@ log({"start": sid, "args": a, "konto": konto})
 sd = H + "/.claude/sessions"; os.makedirs(sd, exist_ok=True); sf = f"{sd}/{os.getpid()}.json"
 start = open("/proc/self/stat").read().rsplit(")", 1)[1].split()[19]
 def st(s):
-    json.dump({"pid": os.getpid(), "sessionId": sid, "procStart": start, "status": s, "statusUpdatedAt": int(time.time() * 1000), "name": a[a.index("--remote-control") + 1] if "--remote-control" in a else "Fake " + sid[:4], **({} if os.path.exists(H + "/kein_rc") else {"bridgeSessionId": "x"})}, open(sf + ".t", "w")); os.replace(sf + ".t", sf)
+    json.dump({"pid": os.getpid(), "sessionId": sid, "procStart": start, "status": s, "statusUpdatedAt": int(time.time() * 1000), "name": a[a.index("--remote-control") + 1] if "--remote-control" in a else a[a.index("--name") + 1] if "--name" in a else "Fake " + sid[:4], **({} if os.path.exists(H + "/kein_rc") else {"bridgeSessionId": "x"})}, open(sf + ".t", "w")); os.replace(sf + ".t", sf)
 def ende(*_): os.unlink(sf); log({"ende": sid}); os._exit(0)
 signal.signal(signal.SIGTERM, ende); tty.setraw(0); st("idle"); print("bereit", sid, konto, "https://example.org/x.", "\r")
 p = H + "/.claude/projects/" + os.getcwd().replace("/", "-").replace(".", "-").replace("_", "-"); os.makedirs(p, exist_ok=True)
