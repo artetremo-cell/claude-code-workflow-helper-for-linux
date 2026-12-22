@@ -277,7 +277,7 @@ EN = {
     'verpasst – Rechtsklick → Jetzt ausführen': 'missed – right-click → Run now',
     'zur Uhrzeit eine neue Session öffnen und ihr den Text als Bitte schicken (--zeit ist Pflicht)': 'at the given time open a new session and send it the text as a request (--zeit required)',
     'Automatik: Arbeitsordner (sonst der Standardordner)': 'automation: working folder (default folder otherwise)',
-    'Automatik: opus, sonnet, haiku oder fable': 'automation: opus, sonnet, haiku or fable',
+    'Automatik: opus, sonnet, haiku oder fable, auch mit Version wie opus-5.5': 'automation: opus, sonnet, haiku or fable, also with a version like opus-5.5',
     'Automatik: Name der Session': 'automation: session name',
     'Automatik: statt Text dieses gespeicherte Makro starten': 'automation: start this saved macro instead of text',
     'Automatik: taeglich, werktags, woechentlich, monatlich': 'automation: taeglich (daily), werktags (weekdays), woechentlich (weekly), monatlich (monthly)',
@@ -340,6 +340,7 @@ EN = {
     "Rückgängig": "Undo",
     "Name und Notiz ändern …": "Change name and note …",
     # Modell
+    "Bestimmte Version wählen": "Choose a specific version",
     "Gilt ab der nächsten Nachricht und\nals Standard für neue Sessions.":
         "Applies from the next message and\nas the default for new sessions.",
     "Die Session ist gerade beschäftigt oder wartet auf eine Antwort – Modellwechsel bitte danach.":
@@ -591,7 +592,7 @@ EN = {
     "Arbeitsordner (sonst der Standardordner)": "working folder (default folder if omitted)",
     "erster Auftrag; '-' liest ihn von der Standardeingabe":
         "first task; '-' reads it from standard input",
-    "opus, sonnet, haiku oder fable": "opus, sonnet, haiku or fable",
+    "opus, sonnet, haiku oder fable, auch mit Version wie opus-5.5": "opus, sonnet, haiku or fable, also with a version like opus-5.5",
     "Zustand und letzte Antwort eines Tabs": "state and last reply of a tab",
     "Nachricht an einen Tab schicken (wartet, bis er bereit ist)":
         "send a message to a tab (waits until it is ready)",

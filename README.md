@@ -41,7 +41,8 @@ and German.
 - **Accounts:** store several logins and switch; open tabs are resumed, all logins share the same `~/.claude`.
 - **Language** button (DE/EN) in the header: switches at once without touching your sessions. The first start follows
   your system language. The hub picks up the new language the next time it starts.
-- **Model** button and **screenshot** of the current session.
+- **Model** button (latest of each family, or a specific version such as Opus 5.5 via the arrow) and **screenshot** of
+  the current session.
 
 ## Install
 

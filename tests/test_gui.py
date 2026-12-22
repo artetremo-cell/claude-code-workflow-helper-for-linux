@@ -10,6 +10,14 @@ def ablauf(f):
     t2.sende("zeile1\nzeile2"); yield "mehrzeilig", lambda: "\x13\x1b[200~zeile1\nzeile2\x1b[201~\r" in ein()
     yield "bereit", bereit
     f.setze_modell("sonnet"); yield "modell", lambda: "\x13/model sonnet\r" in ein() and f.b_modell.text.get_text() == "Sonnet"
+    yield "bereit", bereit
+    assert [c.modell_name(x) for x in ("claude-opus-5-5", "claude-opus-5", "claude-haiku-4-5-20251001", "claude-opus-4-20250514", "opus", "", "claude-3-5-sonnet-20241022")] == ["Opus 5.5", "Opus 5", "Haiku 4.5", "Opus 4", "Opus", "", ""]
+    assert [c.modell_lesen(x) for x in ("Opus 5.5", "opus-5.5", "claude-sonnet-5", "haiku", None)] == ["claude-opus-5-5", "claude-opus-5-5", "claude-sonnet-5", "haiku", ""]
+    try: c.modell_lesen("opus 5.4"); assert 0, "5.4 angenommen"
+    except ValueError: pass
+    f.setze_modell("claude-opus-5-5"); yield "modellversion", lambda: "\x13/model claude-opus-5-5\r" in ein() and f.b_modell.text.get_text() == "Opus 5.5"
+    f.b_modell.get_popover().popup(); ab = time.time(); yield "menü", lambda: time.time() - ab > 1
+    bild(f, "modellversionen"); f.b_modell.get_popover().popdown(); yield "bereit", bereit
     f.lade_liste(); yield "liste", lambda: len(f.gespeichert) == 2
     n = f.nb.get_n_pages(); f.oeffne(next(s for s in f.gespeichert if s["id"] == t1.sid)); assert f.tab() is t1 and f.nb.get_n_pages() == n
     f.plane({"name": "m", "text": "makro1"}, time.time() + 2, 0, t1); yield "plan", lambda: "\x13makro1\r" in ein() and not f.zeitplan

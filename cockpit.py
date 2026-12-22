@@ -29,7 +29,7 @@ import sitzungen  # noqa: E402
 import sprache  # noqa: E402
 from sprache import tr  # noqa: E402
 
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 HOME = os.path.expanduser("~")
 CLAUDE = os.environ.get("COCKPIT_CLAUDE") or os.path.join(HOME, ".local/bin/claude")
 if not os.path.exists(CLAUDE):
@@ -77,6 +77,36 @@ MODELLE = [("opus", "Opus", "stark, Standard"),
            ("sonnet", "Sonnet", "flott, spart Limit"),
            ("haiku", "Haiku", "am schnellsten"),
            ("fable", "Fable", "größtes Modell")]
+# Feste Versionen je Familie, neueste zuerst; die Familie allein ist immer die neueste.
+# Kommt eine neue heraus oder wird eine abgeschaltet: nur hier ändern.
+VERSIONEN = {"opus": ("5.6", "5.5", "5", "4.8", "4.7", "4.6"),
+             "sonnet": ("5.6", "5.5", "5"),
+             "haiku": ("5.5", "4.5"),
+             "fable": ("5.2", "5.1", "5")}
+
+
+def modell_id(familie, version):
+    return f"claude-{familie}-{version.replace('.', '-')}"
+
+
+def modell_name(modell):
+    """„claude-opus-5-5“ → „Opus 5.5“, „opus“ → „Opus“, Unbekanntes → „“."""
+    m = re.match(r"(?:claude-)?([a-z]+)(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?!\d)", modell or "")
+    name = next((n for a, n, _ in MODELLE if m and a == m[1]), "")
+    return " ".join(filter(None, (name, ".".join(filter(None, m.groups()[1:]))))) if name else ""
+
+
+def modell_lesen(text):
+    """Eingabe wie „opus“, „Opus 5.5“ oder „claude-opus-5-5“ → Wert für --model."""
+    t = re.sub(r"[\s.]+", "-", (text or "").strip().lower())
+    if not t or t in VERSIONEN:
+        return t
+    t = t if t.startswith("claude-") else "claude-" + t
+    if t not in [modell_id(f, v) for f in VERSIONEN for v in VERSIONEN[f]]:
+        raise ValueError(tr("Unbekanntes Modell: {0}", text))
+    return t
+
+
 PUNKT = {"busy": ("#f0a030", "arbeitet"), "idle": ("#4ec06a", "bereit"),
          "shell": ("#5aa9e6", "bereit, Hintergrundaufgabe läuft"),
          "waiting": ("#ff5555", "wartet auf deine Antwort"),
@@ -965,7 +995,8 @@ class Fenster(Gtk.ApplicationWindow):
 
     def auto_vorgaben(self):
         """Für den Automatik-Editor: Standardordner, Modelle, gespeicherte Makros."""
-        return STANDARD_ORDNER, [(m, n) for m, n, _ in MODELLE], self.makros
+        return STANDARD_ORDNER, [x for m, n, _ in MODELLE for x in (
+            (m, n), *((modell_id(m, v), f"{n} {v}") for v in VERSIONEN[m]))], self.makros
 
     def starte_automatik(self, e, sofort=False):
         """Neue Session öffnen und Bitte/Makro einplanen. False = später nochmal versuchen."""
@@ -1086,7 +1117,7 @@ class Fenster(Gtk.ApplicationWindow):
             if b.get("automatik"):
                 auto = {"ordner": os.path.realpath(os.path.expanduser(
                             b.get("ordner") or STANDARD_ORDNER)),
-                        "modell": b.get("modell") or "", "name": b.get("name") or "",
+                        "modell": modell_lesen(b.get("modell")), "name": b.get("name") or "",
                         "makro": b.get("makro") or "", "wdh": b.get("wiederholung") or ""}
                 if not os.path.isdir(auto["ordner"]):
                     raise ValueError(tr("Ordner gibt es nicht: {0}", auto["ordner"]))
@@ -1097,8 +1128,6 @@ class Fenster(Gtk.ApplicationWindow):
                         raise ValueError(tr("Makros: ") + (", ".join(m or [
                             x["name"] for x in self.makros]) or tr("keine gespeichert")))
                     auto["makro"] = m[0]
-                if auto["modell"] and auto["modell"] not in [x[0] for x in MODELLE]:
-                    raise ValueError(tr("Unbekanntes Modell: {0}", auto["modell"]))
             e = n.neu(b.get("text") or "", notizen.lies_datum(b.get("datum")),
                       notizen.lies_zeit(b.get("zeit")), p and p["id"], bool(b.get("aufgabe")),
                       auto)
@@ -1405,7 +1434,7 @@ class Fenster(Gtk.ApplicationWindow):
                 v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=6, spacing=2)
                 r.titel = label(s["titel"], "titel", ellipsize=Pango.EllipsizeMode.END)
                 ort = os.path.basename(s["cwd"].rstrip("/")) or "/"
-                modell = s["modell"].split("-")[1].capitalize() if s["modell"] else ""
+                modell = modell_name(s["modell"])
                 v.pack_start(r.titel, False, False, 0)
                 v.pack_start(label(" · ".join(filter(None, (
                     wann(s["zeit"]), ort, modell))), "klein"), False, False, 0)
@@ -1626,20 +1655,44 @@ class Fenster(Gtk.ApplicationWindow):
         m.popup_at_pointer(ev)
 
     # ---------- Modell ----------
+    def modell_von(self, t):
+        return (t.modell or next((s["modell"] for s in self.gespeichert
+                                  if s["id"] == t.sid), "")) if t else ""
+
     def zeige_modell(self):
-        t = self.tab()
-        name = ""
-        if t:
-            name = t.modell or next((s["modell"] for s in self.gespeichert
-                                     if s["id"] == t.sid), "")
-        kurz = next((n for a, n, _ in MODELLE if a in name), tr("Modell"))
-        self.b_modell.text.set_text(kurz)
+        self.b_modell.text.set_text(modell_name(self.modell_von(self.tab())) or tr("Modell"))
 
     def fuelle_modelle(self, box, pop):
         t = self.tab()
+        jetzt = modell_name(self.modell_von(t))
+
+        def wahl(wo, wert, name, info=None):
+            return self.zeilenknopf(wo, name + ("  ✓" if name == jetzt else ""), lambda _b: (
+                pop.popdown(), self.setze_modell(wert)), info, an=bool(t))
         for alias, name, info in MODELLE:
-            self.zeilenknopf(box, name, lambda _b, a=alias: (
-                pop.popdown(), self.setze_modell(a)), tr(info), an=bool(t))
+            z = Gtk.Box(spacing=4)
+            wahl(z, alias, name, tr(info))
+            liste = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_start=18)
+            for v in VERSIONEN[alias]:
+                wahl(liste, modell_id(alias, v), f"{name} {v}")
+            # Kein Revealer: der ließe im Popover zugeklappt Platz stehen
+            liste.show_all()
+            liste.set_no_show_all(True)
+            pfeil = Gtk.ToggleButton(relief=Gtk.ReliefStyle.NONE)
+            pfeil.set_tooltip_text(tr("Bestimmte Version wählen"))
+            pfeil.add(Gtk.Image())
+
+            def klapp(p, l=liste):
+                l.set_visible(p.get_active())
+                p.get_child().set_from_icon_name(
+                    "pan-down-symbolic" if p.get_active() else "pan-end-symbolic",
+                    Gtk.IconSize.MENU)
+            pfeil.connect("toggled", klapp)
+            pfeil.set_active(jetzt.startswith(name + " "))
+            klapp(pfeil)
+            z.pack_end(pfeil, False, False, 0)
+            box.pack_start(z, False, False, 0)
+            box.pack_start(liste, False, False, 0)
         box.pack_start(label(tr("Gilt ab der nächsten Nachricht und\nals Standard für neue "
                                 "Sessions."), "klein"), False, False, 4)
 
@@ -2628,7 +2681,8 @@ class Fenster(Gtk.ApplicationWindow):
                 raise ValueError(tr("Ordner gibt es nicht: {0}", ordner))
             name = " ".join((b.get("name") or "").split())[:60] or (
                 "Session " + dt.datetime.now().strftime("%H:%M"))
-            t = self.neuer_tab(ordner, None, name, b.get("modell"), fern=name, vorn=False)
+            t = self.neuer_tab(ordner, None, name, modell_lesen(b.get("modell")) or None,
+                               fern=name, vorn=False)
             if not t:
                 raise ValueError(tr("Gerade läuft ein Kontowechsel, bitte gleich nochmal."))
             if b.get("auftrag"):

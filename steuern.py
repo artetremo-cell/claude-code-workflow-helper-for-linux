@@ -34,7 +34,7 @@ def main():
     neu("neu", tr("neue Session öffnen, erscheint von selbst auf dem Handy"),
         ("--name", tr("kurzer Name")), ("--ordner", tr("Arbeitsordner (sonst der Standardordner)")),
         ("--auftrag", tr("erster Auftrag; '-' liest ihn von der Standardeingabe")),
-        ("--modell", tr("opus, sonnet, haiku oder fable")))
+        ("--modell", tr("opus, sonnet, haiku oder fable, auch mit Version wie opus-5.5")))
     neu("zeige", tr("Zustand und letzte Antwort eines Tabs"), tab)
     p = neu("sende", tr("Nachricht an einen Tab schicken (wartet, bis er bereit ist)"), tab)
     p.add_argument("text", help=tr("Nachricht; '-' liest sie von der Standardeingabe"))
@@ -63,7 +63,7 @@ def main():
                    help=tr("zur Uhrzeit eine neue Session öffnen und ihr den Text als Bitte "
                            "schicken (--zeit ist Pflicht)"))
     for f, h in (("--ordner", tr("Automatik: Arbeitsordner (sonst der Standardordner)")),
-                 ("--modell", tr("Automatik: opus, sonnet, haiku oder fable")),
+                 ("--modell", tr("Automatik: opus, sonnet, haiku oder fable, auch mit Version wie opus-5.5")),
                  ("--name", tr("Automatik: Name der Session")),
                  ("--makro", tr("Automatik: statt Text dieses gespeicherte Makro starten")),
                  ("--wiederholung", tr("Automatik: taeglich, werktags, woechentlich, monatlich"))):

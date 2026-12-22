@@ -38,6 +38,7 @@ Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code 
 - **Konto:** Logins speichern und wechseln. Beim Wechsel werden die Tabs beendet, der Login getauscht
   und dieselben Sessions wieder geöffnet. Alle Konten nutzen dasselbe ~/.claude.
 - **Modell:** schickt `/model …` an die aktuelle Session (wird auch Standard für neue Sessions).
+  Der Pfeil daneben klappt feste Versionen auf (z. B. Opus 5.5); ohne Version gilt immer die neueste.
 - **Makros:** Bitten an Claude als Knopf speichern oder planen (in X Min, um Uhrzeit, alle X Min).
   Läuft nur, solange das Cockpit offen ist. Wartet, bis die Session bereit ist, und beantwortet nie Rückfragen.
   Auch „wenn eine Session fertig ist“: A fertig → Bitte an A, B oder eine neue Session, 1 bis 99 Mal.
