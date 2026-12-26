@@ -62,10 +62,14 @@ Getestet mit Linux Mint 22 (Cinnamon, X11) und Claude Code 2.1.353. Claude Code 
   nachholen; Pausieren geht dort auch. Vom Handy: `notiz --automatik --zeit 9:00 …`.
 - **Sprache:** Knopf oben (DE/EN), wechselt sofort und lässt die Sessions in Ruhe. Beim ersten Start gilt die
   Systemsprache. Die Zentrale bekommt die neue Sprache beim nächsten Start.
+- **Seitenleiste rechts** (Knopf oben oder F8): Hier legt Claude Pläne, Checklisten und längere Texte ab, je Session eine
+  eigene. Claude wird bei jedem Start, Fortsetzen und `/clear` daran erinnert und darf nur diese eine Datei ohne Rückfrage
+  schreiben. Ausgeblendet zeigt ein Punkt am Knopf, dass etwas Neues darin steht. Stelle markieren und Pfeil-Knopf:
+  als Zitat ins Eingabefeld. Gespeichert in `~/.config/claude-cockpit/leiste`.
 - **Kamera:** Bild der sichtbaren Session nach ~/Bilder/Claude-Screenshots und in die Zwischenablage.
 
 Tasten: Strg+Umschalt+T neu, +W schließen, +S Screenshot, +C/+V kopieren/einfügen,
-Strg+Bild auf/ab Tab wechseln, Strg +/-/0 Schriftgröße, F9 Liste, Strg+Klick öffnet Links.
+Strg+Bild auf/ab Tab wechseln, Strg +/-/0 Schriftgröße, F9 Liste, F8 Seitenleiste, Strg+Klick öffnet Links.
 
 ## Gut zu wissen
 
@@ -94,6 +98,7 @@ Mit Fake-Home und Fake-Claude, ohne echte Logins:
     DISPLAY=:41 python3 tests/test_neustart.py
     DISPLAY=:41 python3 tests/test_tabs.py
     DISPLAY=:41 python3 tests/test_sprache.py
+    DISPLAY=:41 python3 tests/test_leiste.py
 
 ## Lizenz
 

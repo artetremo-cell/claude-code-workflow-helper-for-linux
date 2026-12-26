@@ -28,7 +28,7 @@ def ablauf(f):
     assert erg["code"] == 0, erg
     t = f.tabs()[-1]; assert f.tab() is vorn and t.cwd.endswith("Projekt A")
     yield "auftrag", lambda: any("Zeile $2" in x for x in an(t))
-    st = [x for x in log() if x.get("start") == t.sid][0]["args"]; assert st == ["--remote-control", "Doku schreiben", "--name", "Doku schreiben", "--model", "haiku"], st
+    st = [x for x in log() if x.get("start") == t.sid][0]["args"]; assert st[-2] == "--settings" and st[:-2] == ["--remote-control", "Doku schreiben", "--name", "Doku schreiben", "--model", "haiku"], st
     yield "bereit", bereit
     yield "liste", ruf("liste"); assert "2. Doku schreiben – bereit" in erg["text"] and "Zentrale" not in erg["text"], erg
     yield "sende", ruf("sende", "doku", "arbeite weiter"); yield "kam an", lambda: an(t)[-1] == "arbeite weiter" and t.status == "busy"

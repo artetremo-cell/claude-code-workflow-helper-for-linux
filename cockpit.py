@@ -23,13 +23,14 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Notify, Pango, Vte  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import konten  # noqa: E402
+import leiste  # noqa: E402
 import notizen  # noqa: E402
 import protokoll  # noqa: E402
 import sitzungen  # noqa: E402
 import sprache  # noqa: E402
 from sprache import tr  # noqa: E402
 
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 HOME = os.path.expanduser("~")
 CLAUDE = os.environ.get("COCKPIT_CLAUDE") or os.path.join(HOME, ".local/bin/claude")
 if not os.path.exists(CLAUDE):
@@ -138,6 +139,10 @@ CSS = b"""
 .offen { color: #3fae5a; }
 .plus { padding: 0 6px; }
 .warnung { color: #e0605a; }
+#haupt > header tab:checked { background: #2d5480; box-shadow: inset 0 -3px #6ca9e8; }
+#haupt > header tab:checked label, #haupt > header tab:checked button { color: #ffffff; }
+list row.vorne { background: #2d5480; }
+list row.vorne label { color: #ffffff; }
 """
 
 
@@ -196,6 +201,8 @@ class Tab(Gtk.Box):
         self.stempel = 0          # letzter Statuswechsel laut Claude
         self.neu = False          # fertig/wartet, aber noch nicht angesehen
         self.hinweis = None       # offene Desktop-Meldung
+        self.leiste = None        # Kennung des Textes in der Seitenleiste
+        self.leiste_stand = 0     # zuletzt angesehene Fassung davon
         self.t = t = Vte.Terminal()
         t.set_scrollback_lines(20000)
         t.set_mouse_autohide(True)
@@ -281,6 +288,11 @@ class Tab(Gtk.Box):
             argv += ["--resume", self.sid]
         if self.modell:
             argv += ["--model", self.modell]
+        if not self.zentrale:
+            if not self.leiste:
+                self.leiste = self.f.leiste_fuer(self.sid)
+                self.leiste_stand = leiste.stand(self.leiste)
+            argv += ["--settings", leiste.einstellungen(self.leiste)]
         env = [f"{k}={v}" for k, v in os.environ.items()
                if not k.startswith(("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PID"))
                and k not in ("TERM", "COLORTERM", "COLUMNS", "LINES")]
@@ -534,6 +546,9 @@ class Fenster(Gtk.ApplicationWindow):
         for l in self.laeufe:
             l["pause"] = l.get("pause") or "Cockpit war geschlossen"
         self.auto_weiter = self.z.get("auto_weiter", True)
+        os.makedirs(leiste.ORDNER, mode=0o700, exist_ok=True)
+        # Session → Text in der Seitenleiste; ohne Text braucht es keinen Eintrag
+        self.leisten = {s: k for s, k in self.z.get("leisten", {}).items() if leiste.stand(k)}
         self.notizen = notizen.Notizen()
         self.notiz_fenster = None
         self.notiz_tag = notizen.heute()
@@ -559,6 +574,7 @@ class Fenster(Gtk.ApplicationWindow):
         self.show_all()
         self.info.hide()
         self.seite.set_visible(self.z.get("seitenleiste", True))
+        self.leiste.set_visible(self.z.get("textleiste", True))
         verpasst = [p for p in self.zeitplan if p["faellig"] < time.time()]
         for p in verpasst:
             p["verpasst"] = True
@@ -650,6 +666,11 @@ class Fenster(Gtk.ApplicationWindow):
                                     tr("Switch to English"),
                                     lambda *_: self.wechsle_sprache())
         self.b_sprache.text.set_text(sprache.aktuell.upper())
+        self.b_leiste = self.knopf("view-dual-symbolic", " ",
+                                   tr("Seitenleiste mit Texten von Claude ein/aus (F8)"),
+                                   lambda *_: self.textleiste_umschalten())
+        self.b_leiste.text.set_text("")
+        hb.pack_end(self.b_leiste)
         for b in (self.b_sprache, self.b_konto, self.b_modell, self.b_makro,
                   self.b_wache, self.b_handy, foto, merk, self.b_notiz):
             hb.pack_end(b)
@@ -700,13 +721,19 @@ class Fenster(Gtk.ApplicationWindow):
         self.seite.pack_start(hinweis, False, False, 0)
         self.seite.set_size_request(230, -1)
 
-        self.nb = Gtk.Notebook(scrollable=True)
+        self.nb = Gtk.Notebook(scrollable=True, name="haupt")
         self.baue_plus()
         self.nb.connect("switch-page", self.seite_gewechselt)
         self.nb.connect("page-reordered", lambda *_: self.umsortiert())
         paned = Gtk.Paned()
         paned.pack1(self.seite, False, False)
-        paned.pack2(self.nb, True, False)
+        self.leiste = leiste.Leiste(self)
+        self.paned_r = Gtk.Paned()
+        self.paned_r.pack1(self.nb, True, False)
+        self.paned_r.pack2(self.leiste, False, False)
+        self.leiste_breite = self.z.get("textleiste_breite", 400)
+        self.leiste.connect("map", lambda *_: GLib.idle_add(self.leiste_einpassen))
+        paned.pack2(self.paned_r, True, False)
         paned.set_position(self.z.get("breite", 290))
         self.paned = paned
         self.status = label("", "status", ellipsize=Pango.EllipsizeMode.END)
@@ -757,8 +784,44 @@ class Fenster(Gtk.ApplicationWindow):
             if offen:
                 self.zeige_notizen()
         self.notizen_geaendert()
+        self.zeige_leiste(neu=True)
         self.merke()
         self.fokus()
+
+    # ---------- Seitenleiste rechts ----------
+    def leiste_fuer(self, sid):
+        """Kennung des Textes: der gemerkte, außer ein anderer Tab benutzt ihn gerade."""
+        k = self.leisten.get(sid)
+        if not k or any(t.leiste == k for t in self.tabs()):
+            k = uuid.uuid4().hex[:12]
+            if sid:
+                self.leisten[sid] = k
+        return k
+
+    def leiste_einpassen(self):
+        b = self.paned_r.get_allocated_width()
+        if b > 1:
+            self.paned_r.set_position(max(b - self.leiste_breite, 300))
+        return False
+
+    def textleiste_umschalten(self):
+        if self.leiste.get_visible():
+            self.leiste_breite = self.leiste.get_allocated_width()
+        self.leiste.set_visible(not self.leiste.get_visible())
+        self.zeige_leiste()
+        self.merke()
+        self.fokus()
+
+    def zeige_leiste(self, neu=False):
+        t = self.tab()
+        k = t.leiste if t else None
+        if self.leiste.get_visible():
+            self.leiste.zeige(k, neu)
+            if t and k:
+                t.leiste_stand = leiste.stand(k)
+        punkt = bool(k and leiste.stand(k) not in (0, t.leiste_stand))
+        if punkt != bool(self.b_leiste.text.get_text()):
+            self.b_leiste.text.set_markup('<span foreground="#f0a030">●</span>' if punkt else "")
 
     def baue_plus(self):
         """Kleine Karte hinter dem letzten Tab. Ihre Seite sieht man nur, wenn sonst
@@ -1287,6 +1350,7 @@ class Fenster(Gtk.ApplicationWindow):
         self.angesehen()
         self.zeige_modell()
         self.markiere_offene()
+        self.zeige_leiste()
         self.fokus()
         return False
 
@@ -1304,7 +1368,10 @@ class Fenster(Gtk.ApplicationWindow):
             zeitplan=self.zeitplan, ausloeser=self.ausloeser,
             laeufe=self.laeufe, auto_weiter=self.auto_weiter, zoom=self.zoom, groesse=[b, h],
             breite=self.paned.get_position(),
-            seitenleiste=self.seite.get_visible())
+            seitenleiste=self.seite.get_visible(),
+            textleiste=self.leiste.get_visible(), leisten=self.leisten,
+            textleiste_breite=self.leiste.get_allocated_width()
+            if self.leiste.get_mapped() else self.leiste_breite)
         try:
             konten.schreibe(ZUSTAND, self.z, indent=1)
         except OSError as e:
@@ -1361,6 +1428,8 @@ class Fenster(Gtk.ApplicationWindow):
         t = self.tab()
         if k == Gdk.KEY_F9:
             self.leiste_umschalten()
+        elif k == Gdk.KEY_F8:
+            self.textleiste_umschalten()
         elif strg and k in (Gdk.KEY_Page_Up, Gdk.KEY_Page_Down) and t:
             da = [x for x in self.tabs() if x.get_visible()]
             self.waehle_tab(da[(da.index(t) + (1 if k == Gdk.KEY_Page_Down else -1))
@@ -1453,9 +1522,12 @@ class Fenster(Gtk.ApplicationWindow):
 
     def markiere_offene(self):
         offen = {t.sid for t in self.tabs()}
+        vorn = self.tab().sid if self.tab() else None
         for r in self.lb.get_children() + self.lb_s.get_children():
             c = r.titel.get_style_context()
             (c.add_class if r.s["id"] in offen else c.remove_class)("offen")
+            c = r.get_style_context()
+            (c.add_class if vorn and r.s["id"] == vorn else c.remove_class)("vorne")
 
     def filter(self, r):
         q = self.suche.get_text().lower().split()
@@ -2335,6 +2407,8 @@ class Fenster(Gtk.ApplicationWindow):
 
     def sid_neu(self, t, alt):
         """Nach /clear o. ä. hat der Tab eine neue Session-ID: Pläne mitziehen."""
+        if t.leiste and t.sid:
+            self.leisten.setdefault(t.sid, t.leiste)
         for p in self.zeitplan + self.ausloeser + self.laeufe:
             if p["id"] in t.plan_ids or (alt and p["sid"] == alt):
                 p["sid"] = t.sid
@@ -2856,6 +2930,7 @@ class Fenster(Gtk.ApplicationWindow):
         laufend = sitzungen.laufende()
         for t in self.tabs():
             t.aktualisiere(laufend)
+        self.zeige_leiste()
         if not self.wechsel:
             for l in list(self.laeufe):
                 self.takt_lauf(l)

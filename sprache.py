@@ -44,6 +44,24 @@ def wechsle_text(text):
 
 
 EN = {
+    'Diese Session läuft im Claude-Cockpit. Rechts neben dem Terminal gibt es eine Textleiste für den Nutzer. Sie zeigt die Markdown-Datei {0} und aktualisiert sich von selbst, sobald du die Datei mit Write oder Edit änderst.\nNutze sie von dir aus, wenn der Nutzer etwas beim Weiterarbeiten vor Augen haben oder in Ruhe lesen soll: Pläne, Anleitungen, Checklisten, Vergleiche, längere Texte und Entwürfe, Zwischenstände. Auch wenn er „Seitenleiste“ oder „Leiste“ sagt, ist sie gemeint. Kurze Antworten gehören weiter ins Terminal.\nSteht etwas in der Leiste, wiederhole es nicht im Terminal, sondern weise mit einem Satz darauf hin. Halte es aktuell (Checklisten abhaken) und ersetze Altes, statt endlos anzuhängen. Die Leiste ist schmal: kurze Zeilen, höchstens kleine Tabellen, keine Bilder, kein HTML. Der Nutzer kann sie ausblenden; dann zeigt ein Punkt am Knopf, dass etwas Neues darin steht. Verlangt eine andere Anweisung für einen Plan eine bestimmte Datei, gilt diese.':
+        'This session runs in Claude-Cockpit. To the right of the terminal there is a text sidebar for the user. It shows the Markdown file {0} and refreshes by itself as soon as you change that file with Write or Edit.\nUse it on your own initiative when the user should keep something in view while working or read it at leisure: plans, instructions, checklists, comparisons, longer texts and drafts, progress notes. If they say “sidebar”, this is what they mean. Short answers still belong in the terminal.\nDo not repeat in the terminal what is in the sidebar, just point to it in one sentence. Keep it current (tick off checklists) and replace old content instead of appending forever. The sidebar is narrow: short lines, small tables at most, no images, no HTML. The user can hide it; a dot on the button then shows that there is something new in it. If another instruction requires a specific file for a plan, that one takes precedence.',
+    'Seitenleiste':
+        'Sidebar',
+    'Seitenleiste ausblenden (F8)':
+        'Hide sidebar (F8)',
+    'Auswahl kopieren, sonst den ganzen Text':
+        'Copy the selection, or the whole text',
+    'Markierte Stelle ins Eingabefeld übernehmen, um etwas dazu zu schreiben':
+        'Put the selected passage into the input field to comment on it',
+    'Seitenleiste mit Texten von Claude ein/aus (F8)':
+        'Show/hide the sidebar with texts from Claude (F8)',
+    'Hier ist noch nichts.\n\nClaude legt hier Pläne, Listen und längere Texte ab. Du kannst auch einfach sagen: „Schreib das in die Seitenleiste.“':
+        'Nothing here yet.\n\nClaude puts plans, lists and longer texts here. You can also just say: “Write that to the sidebar.”',
+    'Erst in der Seitenleiste eine Stelle markieren.':
+        'Select a passage in the sidebar first.',
+    'Zu dieser Stelle in der Seitenleiste:':
+        'About this passage in the sidebar:',
     # Knopf: steht immer in der Sprache, zu der er wechselt
     "Switch to English": "Auf Deutsch umschalten",
     # Zustände

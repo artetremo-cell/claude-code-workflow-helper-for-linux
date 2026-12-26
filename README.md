@@ -38,6 +38,10 @@ and German.
 - **Macro chains** for workflows: each step in the same or a new session, started when the previous step is done,
   X minutes later, or X minutes after it started. Chains stop on errors or Esc and wait during usage limits.
 - **Continue after a usage limit:** if Claude Code does not resume by itself after the reset, the cockpit nudges it.
+- **Sidebar on the right** (button or F8): Claude puts plans, checklists and longer texts here, one per session. It is
+  reminded on every start, resume and `/clear`, and may write only this one file without asking. When hidden, a dot on
+  the button shows that something is new. Select a passage and press the arrow button to quote it into the input field.
+  Stored in `~/.config/claude-cockpit/leiste`.
 - **Accounts:** store several logins and switch; open tabs are resumed, all logins share the same `~/.claude`.
 - **Language** button (DE/EN) in the header: switches at once without touching your sessions. The first start follows
   your system language. The hub picks up the new language the next time it starts.
